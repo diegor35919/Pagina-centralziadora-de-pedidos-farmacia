@@ -1,0 +1,108 @@
+/**
+ * Página principal — Cotizador B2B para Farmacia
+ *
+ * Server Component raíz. Las estadísticas se cargan en un Suspense para
+ * no bloquear el renderizado de la página principal.
+ */
+
+import { Suspense } from "react";
+import { StatsSection } from "@/app/components/StatsSection";
+import { CotizadorClient } from "@/app/components/CotizadorClient";
+
+// Placeholder mientras cargan las estadísticas
+function StatsLoading() {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-2xl mx-auto animate-pulse">
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="h-16 bg-slate-200 rounded-xl" />
+      ))}
+    </div>
+  );
+}
+
+export default async function HomePage() {
+  return (
+    <div className="flex flex-col min-h-screen">
+      {/* ─── Header ─── */}
+      <header className="w-full bg-white border-b border-slate-200 shadow-sm">
+        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            {/* Logo */}
+            <div className="w-9 h-9 bg-emerald-600 rounded-xl flex items-center justify-center shadow">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-5 h-5 text-white"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2.5}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"
+                />
+              </svg>
+            </div>
+
+            {/* Título */}
+            <div>
+              <h1 className="text-lg font-bold text-slate-900 leading-tight">
+                Cotizador B2B
+              </h1>
+              <p className="text-xs text-slate-500 leading-tight">
+                Farmacia — Comparador de precios
+              </p>
+            </div>
+          </div>
+
+          {/* Badge B2B */}
+          <span className="hidden sm:inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+            Portal Interno
+          </span>
+        </div>
+      </header>
+
+      {/* ─── Main ─── */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-8 flex flex-col gap-8">
+        {/* Hero */}
+        <section className="text-center flex flex-col items-center gap-2">
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+            Compara precios{" "}
+            <span className="text-emerald-600">al instante</span>
+          </h2>
+          <p className="text-slate-500 max-w-xl text-base">
+            Busca medicamentos por nombre comercial o código EAN y encuentra el
+            proveedor con el precio más bajo en tiempo real.
+          </p>
+        </section>
+
+        {/* Stats del catálogo — cargadas en paralelo sin bloquear */}
+        <Suspense fallback={<StatsLoading />}>
+          <StatsSection />
+        </Suspense>
+
+        {/* Separador */}
+        <div className="border-t border-slate-200" />
+
+        {/* Cotizador interactivo (Client Component) */}
+        <section className="flex flex-col gap-4">
+          <CotizadorClient />
+        </section>
+      </main>
+
+      {/* ─── Footer ─── */}
+      <footer className="w-full border-t border-slate-200 bg-white">
+        <div className="max-w-5xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+          <p>
+            Cotizador B2B para Farmacia — Sistema interno de comparación de precios.
+          </p>
+          <p>
+            Precios actualizados vía ETL automático · Powered by{" "}
+            <span className="font-semibold text-slate-500">Supabase</span>
+          </p>
+        </div>
+      </footer>
+    </div>
+  );
+}

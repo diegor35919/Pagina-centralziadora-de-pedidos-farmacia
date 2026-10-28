@@ -1,0 +1,95 @@
+"use client";
+/**
+ * Componente: CotizadorClient
+ * Componente cliente que orquesta el estado de búsqueda.
+ * Conecta SearchBar + LoadingSpinner + ResultsTable usando useTransition.
+ */
+
+import { useState, useTransition } from "react";
+import { buscarProductos } from "@/app/actions";
+import { SearchBar } from "@/app/components/SearchBar";
+import { ResultsTable } from "@/app/components/ResultsTable";
+import { LoadingSpinner } from "@/app/components/LoadingSpinner";
+import type { ResultadoCotizacion } from "@/types";
+
+type UIState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; resultados: ResultadoCotizacion[]; termino: string }
+  | { status: "error"; message: string };
+
+export function CotizadorClient() {
+  const [state, setState] = useState<UIState>({ status: "idle" });
+  const [isPending, startTransition] = useTransition();
+
+  async function handleBuscar(termino: string) {
+    setState({ status: "loading" });
+
+    startTransition(async () => {
+      const response = await buscarProductos(termino);
+
+      if (!response.success || !response.data) {
+        setState({
+          status: "error",
+          message: response.error ?? "Error desconocido al buscar.",
+        });
+        return;
+      }
+
+      setState({
+        status: "success",
+        resultados: response.data,
+        termino,
+      });
+    });
+  }
+
+  const isLoading = state.status === "loading" || isPending;
+
+  return (
+    <div className="flex flex-col gap-6 w-full">
+      {/* Buscador */}
+      <SearchBar onBuscar={handleBuscar} isLoading={isLoading} />
+
+      {/* Estados de la UI */}
+      {isLoading && <LoadingSpinner message="Consultando precios en proveedores…" />}
+
+      {state.status === "error" && (
+        <div className="flex items-start gap-3 bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm">
+          <svg className="w-5 h-5 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+          <div>
+            <p className="font-semibold">Error en la búsqueda</p>
+            <p>{state.message}</p>
+          </div>
+        </div>
+      )}
+
+      {state.status === "success" && !isPending && (
+        <ResultsTable
+          resultados={state.resultados}
+          terminoBuscado={state.termino}
+        />
+      )}
+
+      {state.status === "idle" && (
+        <div className="flex flex-col items-center justify-center py-12 gap-3 text-slate-400">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="w-16 h-16 opacity-20"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={1}
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+          </svg>
+          <p className="text-sm text-center max-w-xs">
+            Ingresa el nombre de un medicamento o su código EAN para comparar precios entre proveedores.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

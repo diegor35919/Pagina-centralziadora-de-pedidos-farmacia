@@ -1,0 +1,5 @@
+# Agent Rules
+
+- **Ignored Folders**: Never inspect, search, or read files from directories in `.gitignore`, especially `node_modules/` and `.next/`.
+- **Dependencies**: Consult `package.json` for installed packages and versions. Do not browse vendor code unless specifically requested.
+- **Focus**: Keep searches and edits strictly to application source code (`src/`, `sql/`, `etl/`).
