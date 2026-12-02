@@ -1,7 +1,8 @@
 /**
  * Consulta en vivo de stock y precio en la tienda Odoo de Gava (www.gava.cl).
  *
- * SOLO SERVIDOR: usa GAVA_USER / GAVA_PASSWORD (sin prefijo NEXT_PUBLIC_). Si no
+ * SOLO SERVIDOR: usa GAVA_USER (o GAVA_GMAIL, como en etl/.env) y GAVA_PASSWORD
+ * (sin prefijo NEXT_PUBLIC_). Si no
  * están configuradas, la consulta en vivo de Gava se desactiva.
  *
  * Flujo (igual que etl/providers/gava.py):
@@ -21,8 +22,13 @@ const EN_PARALELO = 12;
 let sesion: { cookie: string; expira: number } | null = null;
 let baseDatos: string | null = process.env.GAVA_DB || null;
 
+/** Correo de la cuenta: GAVA_USER o, igual que el ETL, GAVA_GMAIL. */
+function usuarioGava(): string {
+  return (process.env.GAVA_USER || process.env.GAVA_GMAIL || "").trim();
+}
+
 export function gavaConfigurado(): boolean {
-  return Boolean(process.env.GAVA_USER && process.env.GAVA_PASSWORD);
+  return Boolean(usuarioGava() && process.env.GAVA_PASSWORD);
 }
 
 class SesionVencida extends Error {}
@@ -56,8 +62,8 @@ async function iniciarSesion(): Promise<string> {
   }
   const { resultado, res } = await rpc<{ uid?: number | false }>("/web/session/authenticate", {
     db: baseDatos,
-    login: process.env.GAVA_USER,
-    password: process.env.GAVA_PASSWORD,
+    login: usuarioGava(),
+    password: process.env.GAVA_PASSWORD?.trim(),
   });
   const cookie = res.headers
     .getSetCookie()
