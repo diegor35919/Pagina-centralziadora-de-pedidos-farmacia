@@ -248,7 +248,7 @@ async function stockProvefarma(
 /** Gava: se consulta directo por EAN en su API de Odoo. */
 async function stockGava(barcodes: string[]): Promise<Record<string, StockEnVivo> | null> {
   if (!gavaConfigurado()) {
-    console.warn("[Stock en vivo] Faltan GAVA_USER / GAVA_PASSWORD en el servidor.");
+    console.warn("[Stock en vivo] Faltan GAVA_USER (o GAVA_GMAIL) / GAVA_PASSWORD en el servidor.");
     return null;
   }
   return Object.fromEntries(await conTope(consultarGava(barcodes), "Gava"));
