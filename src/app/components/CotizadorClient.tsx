@@ -18,12 +18,35 @@ type UIState =
   | { status: "success"; resultados: ResultadoCotizacion[]; termino: string }
   | { status: "error"; message: string };
 
-export function CotizadorClient() {
-  const [state, setState] = useState<UIState>({ status: "idle" });
+interface CotizadorClientProps {
+  initialTerm?: string;
+  initialResults?: ResultadoCotizacion[] | null;
+  initialError?: string | null;
+}
+
+export function CotizadorClient({
+  initialTerm = "",
+  initialResults = null,
+  initialError = null,
+}: CotizadorClientProps) {
+  const [state, setState] = useState<UIState>(() => {
+    if (initialError) {
+      return { status: "error", message: initialError };
+    }
+    if (initialResults !== null) {
+      return { status: "success", resultados: initialResults, termino: initialTerm };
+    }
+    return { status: "idle" };
+  });
   const [isPending, startTransition] = useTransition();
 
   async function handleBuscar(termino: string) {
     setState({ status: "loading" });
+
+    if (typeof window !== "undefined") {
+      const url = termino ? `/?termino=${encodeURIComponent(termino)}` : "/";
+      window.history.pushState(null, "", url);
+    }
 
     startTransition(async () => {
       const response = await buscarProductos(termino);
@@ -49,7 +72,11 @@ export function CotizadorClient() {
   return (
     <div className="flex flex-col gap-6 w-full">
       {/* Buscador */}
-      <SearchBar onBuscar={handleBuscar} isLoading={isLoading} />
+      <SearchBar
+        onBuscar={handleBuscar}
+        isLoading={isLoading}
+        initialValue={initialTerm}
+      />
 
       {/* Estados de la UI */}
       {isLoading && <LoadingSpinner message="Consultando precios en proveedores…" />}

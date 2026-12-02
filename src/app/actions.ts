@@ -79,7 +79,18 @@ export async function buscarProductos(
 
   try {
     const supabase = await createSupabaseServerClient();
-    const esEAN = /^\d{8,14}$/.test(terminoLimpio);
+    const esPosibleBarcode = !terminoLimpio.includes(" ");
+
+    let esBarcode = false;
+    if (esPosibleBarcode) {
+      const { count } = await supabase
+        .from("producto_proveedor")
+        .select("barcode", { count: "exact", head: true })
+        .eq("barcode", terminoLimpio);
+      if (count && count > 0) {
+        esBarcode = true;
+      }
+    }
 
     let query = supabase
       .from("producto_proveedor")
@@ -98,7 +109,7 @@ export async function buscarProductos(
       `)
       .order("precio_final", { ascending: true });
 
-    if (esEAN) {
+    if (esBarcode) {
       query = query.eq("barcode", terminoLimpio);
     } else {
       query = query.ilike("productos.nombre_comercial", `%${terminoLimpio}%`);
@@ -149,7 +160,7 @@ export async function obtenerSugerencias(
     const { data, error } = await supabase
       .from("productos")
       .select("barcode, nombre_comercial")
-      .ilike("nombre_comercial", `%${prefijolimpio}%`)
+      .or(`nombre_comercial.ilike.%${prefijolimpio}%,barcode.ilike.%${prefijolimpio}%`)
       .limit(10);
 
     if (error) return { success: false, error: error.message };

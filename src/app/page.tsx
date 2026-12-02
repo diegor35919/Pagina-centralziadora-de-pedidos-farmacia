@@ -8,6 +8,8 @@
 import { Suspense } from "react";
 import { StatsSection } from "@/app/components/StatsSection";
 import { CotizadorClient } from "@/app/components/CotizadorClient";
+import { buscarProductos } from "@/app/actions";
+import type { ResultadoCotizacion } from "@/types";
 
 // Placeholder mientras cargan las estadísticas
 function StatsLoading() {
@@ -20,7 +22,43 @@ function StatsLoading() {
   );
 }
 
-export default async function HomePage() {
+// Componente que resuelve searchParams de forma asíncrona dentro de Suspense
+async function CotizadorSearchSection({
+  searchParamsPromise,
+}: {
+  searchParamsPromise?: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const searchParams = searchParamsPromise ? await searchParamsPromise : undefined;
+  const rawTerm = searchParams?.termino;
+  const termino = typeof rawTerm === "string" ? rawTerm.trim() : "";
+
+  let initialResults: ResultadoCotizacion[] | null = null;
+  let initialError: string | null = null;
+
+  if (termino && termino.length >= 2) {
+    const res = await buscarProductos(termino);
+    if (res.success && res.data) {
+      initialResults = res.data;
+    } else {
+      initialError = res.error || "No se encontraron resultados.";
+    }
+  }
+
+  return (
+    <CotizadorClient
+      key={termino}
+      initialTerm={termino}
+      initialResults={initialResults}
+      initialError={initialError}
+    />
+  );
+}
+
+interface PageProps {
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}
+
+export default async function HomePage({ searchParams }: PageProps) {
   return (
     <div className="flex flex-col min-h-screen">
       {/* ─── Header ─── */}
@@ -85,9 +123,11 @@ export default async function HomePage() {
         {/* Separador */}
         <div className="border-t border-slate-200" />
 
-        {/* Cotizador interactivo (Client Component) */}
+        {/* Cotizador interactivo (Client Component con SSR streamed) */}
         <section className="flex flex-col gap-4">
-          <CotizadorClient />
+          <Suspense fallback={<CotizadorClient initialTerm="" />}>
+            <CotizadorSearchSection searchParamsPromise={searchParams} />
+          </Suspense>
         </section>
       </main>
 

@@ -39,3 +39,16 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# python & etl
+.venv/
+venv/
+etl/venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.zip
+etl/*.png
+bandit*.txt
+ruff_report.txt
+etl/*.html
