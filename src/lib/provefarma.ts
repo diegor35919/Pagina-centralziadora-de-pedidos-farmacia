@@ -14,7 +14,7 @@ const PORTAL = "https://b2b.provefarma.cl";
 const WEBSTORE = process.env.PROVEFARMA_WEBSTORE_ID || "0ZE5d000000blLKGAY";
 const API = `${PORTAL}/webruntime/api/services/data/v68.0/commerce/webstores/${WEBSTORE}`;
 const LOTE = 20;
-const TIMEOUT_MS = 8_000;
+const TIMEOUT_MS = 4_000;
 /** La sesión de Salesforce dura más; se renueva antes por seguridad. */
 const SESION_TTL_MS = 15 * 60_000;
 /** Solo este estado se puede pedir (ver etl/providers/provefarma.py). */
