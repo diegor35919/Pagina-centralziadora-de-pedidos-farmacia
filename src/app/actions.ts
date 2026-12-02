@@ -5,10 +5,19 @@
  * Incluye:
  * - buscarProductos: búsqueda agrupada por producto (llamada desde Client Components)
  * - obtenerEstadisticas: datos del catálogo (llamada desde Server Components)
+ * - verificarStockEnVivo: stock y precio actuales de Provefarma para los resultados
  */
 
+import { consultarProvefarma, provefarmaConfigurado } from "@/lib/provefarma";
 import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
-import type { ActionResponse, OfertaProveedor, ProductoCotizado, ResultadoBusqueda } from "@/types";
+import type {
+  ActionResponse,
+  OfertaProveedor,
+  ProductoCotizado,
+  ResultadoBusqueda,
+  ResultadoStockEnVivo,
+  StockEnVivo,
+} from "@/types";
 
 // ---------------------------------------------------------------------------
 // Tipos internos de la consulta Supabase
@@ -167,5 +176,65 @@ export async function buscarProductos(
   } catch (err) {
     console.error("[Action] Error inesperado:", err);
     return { success: false, error: "Ocurrió un error inesperado. Por favor intenta nuevamente." };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stock en vivo de Provefarma
+// ---------------------------------------------------------------------------
+
+const PROVEFARMA_ID = 3;
+const PROVEFARMA_NOMBRE = "Provefarma";
+
+/**
+ * Consulta en el portal de Provefarma el stock y precio actuales de los EAN
+ * indicados (los de una búsqueda). Devuelve null en `data` si la consulta en
+ * vivo no está configurada; la web sigue mostrando los datos del ETL.
+ */
+export async function verificarStockEnVivo(
+  barcodes: string[]
+): Promise<ActionResponse<ResultadoStockEnVivo | null>> {
+  const validos = Array.isArray(barcodes)
+    ? [...new Set(barcodes.filter((b) => typeof b === "string" && /^[\w-]{1,50}$/.test(b)))].slice(
+        0,
+        MAX_PRODUCTOS
+      )
+    : [];
+
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    if (!provefarmaConfigurado() || validos.length === 0) return { success: true, data: null };
+
+    const { data: mapeo, error } = await auth.supabase
+      .from("proveedor_codigo_ean")
+      .select("barcode, codigo_proveedor")
+      .eq("id_proveedor", PROVEFARMA_ID)
+      .in("barcode", validos)
+      .not("codigo_proveedor", "is", null);
+    if (error) {
+      console.error("[Action] Error Supabase (mapeo Provefarma):", error);
+      return { success: false, error: "No se pudo verificar el stock en vivo." };
+    }
+
+    const barcodePorId = new Map<string, string>();
+    for (const fila of mapeo ?? []) {
+      if (fila.codigo_proveedor) barcodePorId.set(fila.codigo_proveedor, fila.barcode);
+    }
+
+    const enVivo = await consultarProvefarma([...barcodePorId.keys()]);
+    const porBarcode: Record<string, StockEnVivo> = {};
+    for (const [id, dato] of enVivo) {
+      const barcode = barcodePorId.get(id);
+      if (barcode) porBarcode[barcode] = { stock: dato.stock, precio: dato.precio };
+    }
+
+    return {
+      success: true,
+      data: { proveedor: PROVEFARMA_NOMBRE, porBarcode, consultadoEn: new Date().toISOString() },
+    };
+  } catch (err) {
+    console.error("[Action] Error en stock en vivo:", err);
+    return { success: false, error: "No se pudo verificar el stock en vivo." };
   }
 }

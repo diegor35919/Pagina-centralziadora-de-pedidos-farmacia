@@ -35,16 +35,17 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
 | `productos` | Catálogo maestro: `barcode` (EAN, clave) y nombre |
 | `proveedores` | Mediven (1), Global Pharma (2), Provefarma (3), Gava (4), MIDN (5) |
 | `producto_proveedor` | Precio y stock de cada producto en cada proveedor |
-| `proveedor_codigo_ean` | EAN → código interno de Global Pharma (su catálogo no trae EAN) |
+| `proveedor_codigo_ean` | EAN → código interno del proveedor: Global Pharma (su catálogo no trae EAN) y Provefarma (ID Salesforce, para el stock en vivo) |
 | `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
 
-Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…`, `003…` (ejecutar en orden en el SQL Editor de Supabase).
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `004…` (ejecutar en orden en el SQL Editor de Supabase).
 
 ### Seguridad
 
 - **Login obligatorio:** `src/proxy.ts` redirige a `/login` sin sesión, y cada Server Action vuelve a validar la sesión.
 - **RLS:** solo los usuarios en `usuarios_farmacia` pueden leer catálogo y precios. Una cuenta nueva no ve nada hasta que se agrega a esa tabla.
 - **Claves:** el frontend usa solo la clave pública de Supabase. La `service_role` la usa únicamente el ETL (GitHub Secrets / `etl/.env`) y **nunca** va en Vercel.
+- **Credenciales de Provefarma en Vercel:** `PROVEFARMA_USER` / `PROVEFARMA_PASSWORD` se usan solo en el servidor (Server Action) para el stock en vivo; no llevan prefijo `NEXT_PUBLIC_` y nunca llegan al navegador.
 
 ---
 
@@ -53,11 +54,15 @@ Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…`, `003…` (ejec
 | Proveedor | Cómo se extrae | Dónde corre | Notas |
 |---|---|---|---|
 | **Mediven** | API del portal v4 (`B2BAuthService.Login` → JWT → `B2BService/GetInventario`) | GitHub | Precios del cliente con descuento. No informa stock: se guarda 100 = "Disponible" |
-| **Provefarma** | API Salesforce Commerce (login → categorías → productos → precios) | GitHub | Todas las categorías |
+| **Provefarma** | API Salesforce Commerce (login → categorías → productos → precios) | GitHub | Todas las categorías. Solo el estado `VIGENT` se puede pedir: `NOCOMP`, `NOCOMI`, etc. se guardan con stock 0 aunque informen unidades. **Stock en vivo** en la web |
 | **Global Pharma** | Playwright (login + selección de empresa) y API interna | **Runner local** | Sin EAN en el catálogo: se resuelve buscando en el portal cada EAN conocido (búsqueda inversa) |
 | Gava, MIDN | Pendientes | — | Solo esqueleto; sin credenciales se omiten |
 
 Cada proveedor es una clase en `etl/providers/` que hereda de `core/base_scraper.py`. El ciclo es siempre: **extraer → normalizar → cargar → limpiar**. La limpieza borra los precios de productos que el proveedor dejó de vender, pero **no borra nada** si la descarga trajo menos del 80 % de los precios previos o si falló algún lote de la carga.
+
+### Stock en vivo
+Al mostrar resultados, la web consulta en paralelo el portal de Provefarma (`verificarStockEnVivo` en `src/app/actions.ts` → `src/lib/provefarma.ts`) y reemplaza su stock y precio por los actuales, marcados como **● en vivo**. Las ofertas sin stock van al final y no compiten por "Mejor precio". Si la consulta falla o no hay credenciales, se muestran los datos del ETL.
+- Mediven no informa stock en su API, y Global Pharma bloquea las IPs de servidores (Cloudflare), así que esos dos siguen con los datos del ETL.
 
 ---
 
@@ -134,4 +139,4 @@ Antes de abrir un PR:
 npm run lint && npx tsc --noEmit && npm run build
 ```
 
-**Deploy:** Vercel publica automáticamente cada merge a `main` (`vercel.json`: un solo proyecto Next.js; `.vercelignore` excluye el ETL). Variables en Vercel: solo `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+**Deploy:** Vercel publica automáticamente cada merge a `main` (`vercel.json`: un solo proyecto Next.js; `.vercelignore` excluye el ETL). Variables en Vercel: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` y, para el stock en vivo, `PROVEFARMA_USER` y `PROVEFARMA_PASSWORD`. **Nunca** la `service_role`.

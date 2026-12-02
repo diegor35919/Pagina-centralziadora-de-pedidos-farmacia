@@ -7,6 +7,14 @@ Implements the 5-step strategy:
 3. Query search/products per page to extract product IDs (batched up to 20 per call).
 4. Fetch product details from /products?ids=...
 5. Query pricing from /pricing/products?productIds=... and combine with FS_Price_Promotion__c and FS_Quantity_PSL_Extern__c.
+
+Stock: Provefarma informa unidades en bodega (FS_Quantity_PSL_Extern__c) incluso para
+productos bloqueados para la venta. Solo FS_Status_Code__c = "VIGENT" se puede pedir
+(NOCOMP, NOCOMI, ... muestran "No contamos con unidades disponibles" en el portal),
+así que el resto se guarda con stock 0.
+
+Además se guarda EAN -> ID de producto Salesforce en proveedor_codigo_ean para que
+la web pueda consultar stock y precio en vivo (src/lib/provefarma.ts).
 """
 
 import os
@@ -18,6 +26,27 @@ try:
     from core.base_scraper import BaseScraper
 except (ImportError, ValueError):
     from etl.core.base_scraper import BaseScraper
+
+
+try:
+    from core.database import save_ean_map
+except (ImportError, ValueError):
+    from etl.core.database import save_ean_map
+
+ESTADO_VENDIBLE = "VIGENT"
+
+
+def stock_vendible(fields: dict[str, Any]) -> float:
+    """Unidades que realmente se pueden pedir: 0 si el producto no está vigente."""
+    if str(fields.get("FS_Status_Code__c") or "").strip().upper() != ESTADO_VENDIBLE:
+        return 0
+    stock_val = fields.get("FS_Quantity_PSL_Extern__c")
+    if stock_val is None:
+        stock_val = fields.get("FS_Quantity_PSL_Intern__c")
+    try:
+        return max(float(stock_val or 0), 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 class ProvefarmaScraper(BaseScraper):
@@ -36,6 +65,8 @@ class ProvefarmaScraper(BaseScraper):
         self.category_medicamentos = os.getenv(
             "PROVEFARMA_CATEGORY_ID", "0ZG5d000000XZAMGA4"
         )
+        # EAN -> ID de producto Salesforce (para la consulta en vivo desde la web).
+        self.ean_map: dict[str, str] = {}
         self.headers = {
             "User-Agent": (
                 "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -245,13 +276,11 @@ class ProvefarmaScraper(BaseScraper):
                 else:
                     precio = 0.0
 
-                # Stock: FS_Quantity_PSL_Extern__c (stock externo disponible),
-                # con fallback a FS_Quantity_PSL_Intern__c
-                stock_val = fields.get("FS_Quantity_PSL_Extern__c")
-                if stock_val is None:
-                    stock_val = fields.get("FS_Quantity_PSL_Intern__c", 0)
+                stock_val = stock_vendible(fields)
 
                 if ean and name and precio > 0:
+                    if pid:
+                        self.ean_map[ean] = pid
                     items_extracted.append(
                         {
                             "codigo": ean,
@@ -273,6 +302,7 @@ class ProvefarmaScraper(BaseScraper):
 
         session = requests.Session()
         session.headers.update(self.headers)
+        self.ean_map = {}
 
         # 1. Login
         if not self._login(session):
@@ -358,6 +388,11 @@ class ProvefarmaScraper(BaseScraper):
         print(
             f"[{self.provider_name}] ✅ Extracción finalizada: {len(all_records)} registros brutos obtenidos."
         )
+        if self.supabase is not None and self.ean_map:
+            guardados = save_ean_map(self.supabase, self.provider_id, self.ean_map)
+            print(
+                f"[{self.provider_name}] 🔗 Mapeo EAN -> ID Salesforce guardado: {guardados}."
+            )
         return all_records
 
 

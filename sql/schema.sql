@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS proveedor_codigo_ean (
 );
 CREATE INDEX IF NOT EXISTS idx_pce_codigo ON proveedor_codigo_ean (id_proveedor, codigo_proveedor);
 ALTER TABLE proveedor_codigo_ean ENABLE ROW LEVEL SECURITY;
+-- Lectura para usuarios de la farmacia: sql/migrations/004_lectura_codigo_ean.sql
 
 -- ============================================================
 -- Datos iniciales de proveedores

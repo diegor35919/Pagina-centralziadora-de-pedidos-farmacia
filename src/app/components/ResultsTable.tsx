@@ -4,15 +4,53 @@
  * Muestra los resultados agrupados por producto (mismo EAN). Dentro de cada
  * producto, los proveedores van ordenados de menor a mayor precio y se destaca
  * el más barato y el ahorro frente al más caro.
+ *
+ * Stock en vivo: si llega `enVivo`, el stock y precio de ese proveedor se
+ * reemplazan por los consultados recién en su portal. Las ofertas sin stock
+ * van al final y no compiten por "Mejor precio".
  */
 
 import { parseFechaUTC } from "@/lib/fechas";
-import type { OfertaProveedor, ProductoCotizado } from "@/types";
+import type { OfertaProveedor, ProductoCotizado, ResultadoStockEnVivo } from "@/types";
 
 interface ResultsTableProps {
   productos: ProductoCotizado[];
   truncado: boolean;
   terminoBuscado: string;
+  /** Stock y precio consultados en vivo (null mientras no hay o si falló). */
+  enVivo?: ResultadoStockEnVivo | null;
+  /** Nombre del proveedor que se está verificando en vivo, si hay una consulta en curso. */
+  verificando?: string | null;
+  /** true si la consulta en vivo falló (se muestran datos del ETL). */
+  errorEnVivo?: boolean;
+}
+
+interface OfertaMostrada extends OfertaProveedor {
+  enVivo: boolean;
+}
+
+/** Aplica el stock en vivo y ordena: primero con stock (por precio), luego sin stock. */
+function prepararOfertas(
+  producto: ProductoCotizado,
+  enVivo: ResultadoStockEnVivo | null | undefined
+): OfertaMostrada[] {
+  const vivo = enVivo?.porBarcode[producto.barcode];
+  return producto.ofertas
+    .map((oferta) =>
+      vivo && enVivo && oferta.nombre_proveedor === enVivo.proveedor
+        ? {
+            ...oferta,
+            stock: vivo.stock,
+            precio_final: vivo.precio ?? oferta.precio_final,
+            fecha_actualizacion: enVivo.consultadoEn,
+            enVivo: true,
+          }
+        : { ...oferta, enVivo: false }
+    )
+    .sort(
+      (a, b) =>
+        Number(b.stock > 0) - Number(a.stock > 0) || a.precio_final - b.precio_final
+    );
 }
 
 /** Más de esto sin actualizar = el precio puede estar desactualizado. */
@@ -66,12 +104,21 @@ function formatStock(oferta: OfertaProveedor): { label: string; color: string } 
 // Tarjeta de producto
 // ---------------------------------------------------------------------------
 
-function ProductoCard({ producto }: { producto: ProductoCotizado }) {
-  const { ofertas } = producto;
-  const mejor = ofertas[0].precio_final;
-  const peor = ofertas[ofertas.length - 1].precio_final;
-  const ahorro = peor - mejor;
+function ProductoCard({
+  producto,
+  enVivo,
+  verificando,
+}: {
+  producto: ProductoCotizado;
+  enVivo?: ResultadoStockEnVivo | null;
+  verificando?: string | null;
+}) {
+  const ofertas = prepararOfertas(producto, enVivo);
+  const disponibles = ofertas.filter((o) => o.stock > 0);
   const comparable = ofertas.length > 1;
+  const mejor = (disponibles[0] ?? ofertas[0]).precio_final;
+  const peor = disponibles.length > 1 ? disponibles[disponibles.length - 1].precio_final : mejor;
+  const ahorro = peor - mejor;
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -103,17 +150,22 @@ function ProductoCard({ producto }: { producto: ProductoCotizado }) {
 
       <ul className="divide-y divide-slate-100">
         {ofertas.map((oferta, idx) => {
-          const esMejor = idx === 0 && comparable;
-          const diferencia = oferta.precio_final - mejor;
-          const stock = formatStock(oferta);
-          const viejo = horasDesde(oferta.fecha_actualizacion) > HORAS_DESACTUALIZADO;
+          const sinStock = oferta.stock <= 0;
+          const esMejor = idx === 0 && comparable && !sinStock;
+          const diferencia = sinStock ? 0 : oferta.precio_final - mejor;
+          const enVerificacion = !oferta.enVivo && verificando === oferta.nombre_proveedor;
+          const stock = enVerificacion
+            ? { label: "verificando…", color: "text-slate-400 animate-pulse" }
+            : formatStock(oferta);
+          const viejo =
+            !oferta.enVivo && horasDesde(oferta.fecha_actualizacion) > HORAS_DESACTUALIZADO;
 
           return (
             <li
               key={oferta.nombre_proveedor}
               className={`grid grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_8rem_7rem_8rem] items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm ${
                 esMejor ? "bg-emerald-50" : ""
-              }`}
+              } ${sinStock && !enVerificacion ? "opacity-60" : ""}`}
             >
               <div className="min-w-0 flex items-center gap-2">
                 {esMejor && (
@@ -148,13 +200,22 @@ function ProductoCard({ producto }: { producto: ProductoCotizado }) {
                 {stock.label}
               </span>
 
-              <span
-                title={formatFechaCompleta(oferta.fecha_actualizacion)}
-                className={`text-xs text-right ${viejo ? "font-semibold text-amber-700" : "text-slate-400"}`}
-              >
-                {viejo && "⚠ "}
-                {formatHace(oferta.fecha_actualizacion)}
-              </span>
+              {oferta.enVivo ? (
+                <span
+                  title={`Consultado en el portal: ${formatFechaCompleta(oferta.fecha_actualizacion)}`}
+                  className="text-xs text-right font-semibold text-emerald-700"
+                >
+                  ● en vivo
+                </span>
+              ) : (
+                <span
+                  title={formatFechaCompleta(oferta.fecha_actualizacion)}
+                  className={`text-xs text-right ${viejo ? "font-semibold text-amber-700" : "text-slate-400"}`}
+                >
+                  {viejo && "⚠ "}
+                  {formatHace(oferta.fecha_actualizacion)}
+                </span>
+              )}
             </li>
           );
         })}
@@ -167,7 +228,14 @@ function ProductoCard({ producto }: { producto: ProductoCotizado }) {
 // Componente principal
 // ---------------------------------------------------------------------------
 
-export function ResultsTable({ productos, truncado, terminoBuscado }: ResultsTableProps) {
+export function ResultsTable({
+  productos,
+  truncado,
+  terminoBuscado,
+  enVivo,
+  verificando,
+  errorEnVivo,
+}: ResultsTableProps) {
   if (productos.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 gap-3 text-slate-400">
@@ -213,15 +281,26 @@ export function ResultsTable({ productos, truncado, terminoBuscado }: ResultsTab
             el formato) para acotar la búsqueda.
           </p>
         )}
+        {errorEnVivo && (
+          <p className="mt-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            No se pudo consultar el stock en vivo. Se muestran los datos de la última
+            actualización automática.
+          </p>
+        )}
       </div>
 
       {productos.map((producto) => (
-        <ProductoCard key={producto.barcode} producto={producto} />
+        <ProductoCard
+          key={producto.barcode}
+          producto={producto}
+          enVivo={enVivo}
+          verificando={verificando}
+        />
       ))}
 
       <p className="text-xs text-slate-400 text-center">
-        Los precios se actualizan automáticamente dos veces al día. Verifica disponibilidad con el
-        proveedor antes de ordenar.
+        Los precios se actualizan automáticamente dos veces al día; los marcados «en vivo» se
+        consultaron recién en el portal del proveedor. Verifica disponibilidad antes de ordenar.
       </p>
     </div>
   );

@@ -66,6 +66,25 @@ export interface ResultadoBusqueda {
 }
 
 // ---------------------------------------------------------------------------
+// Stock en vivo (consulta directa al portal del proveedor al buscar)
+// ---------------------------------------------------------------------------
+
+export interface StockEnVivo {
+  stock: number;
+  /** Precio actual; null si el portal no lo informó (se mantiene el del ETL). */
+  precio: number | null;
+}
+
+export interface ResultadoStockEnVivo {
+  /** Nombre del proveedor consultado (como aparece en la tabla proveedores). */
+  proveedor: string;
+  /** Stock y precio por EAN. Los EAN sin mapeo no aparecen. */
+  porBarcode: Record<string, StockEnVivo>;
+  /** Momento de la consulta (ISO, UTC). */
+  consultadoEn: string;
+}
+
+// ---------------------------------------------------------------------------
 // Estado de la búsqueda en el componente
 // ---------------------------------------------------------------------------
 
