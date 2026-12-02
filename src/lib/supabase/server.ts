@@ -9,6 +9,7 @@
 
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 
 export function supabaseUrl(): string {
   return process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -55,6 +56,11 @@ export async function obtenerUsuarioAutorizado(): Promise<
     }
   | { ok: false; error: string }
 > {
+  // La validación de sesión debe ocurrir en cada request (nunca prerenderizada ni
+  // cacheada): además, Supabase usa Date.now() para revisar si el token expiró,
+  // lo que Cache Components no permite durante el prerender.
+  await connection();
+
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
