@@ -10,6 +10,7 @@
  * van al final y no compiten por "Mejor precio".
  */
 
+import { BotonCopiar } from "@/app/components/BotonCopiar";
 import { parseFechaUTC } from "@/lib/fechas";
 import type { OfertaProveedor, ProductoCotizado, ResultadoStockEnVivo } from "@/types";
 
@@ -122,13 +123,19 @@ function ProductoCard({
     <article className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-4 py-3 border-b border-slate-100">
         <div className="min-w-0">
-          <h3 className="font-semibold text-slate-900 leading-snug break-words">
-            {producto.nombre_comercial}
-          </h3>
+          <div className="flex items-start gap-1">
+            <h3 className="font-semibold text-slate-900 leading-snug break-words">
+              {producto.nombre_comercial}
+            </h3>
+            <BotonCopiar texto={producto.nombre_comercial} etiqueta="nombre" />
+          </div>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <code className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-mono">
-              {producto.barcode}
-            </code>
+            <span className="inline-flex items-center gap-0.5">
+              <code className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-mono">
+                {producto.barcode}
+              </code>
+              <BotonCopiar texto={producto.barcode} etiqueta="código EAN" />
+            </span>
             <span>
               {ofertas.length} proveedor{ofertas.length !== 1 ? "es" : ""}
             </span>
