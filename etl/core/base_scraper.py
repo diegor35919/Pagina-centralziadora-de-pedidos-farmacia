@@ -3,12 +3,18 @@ Base class defining the contract and lifecycle for all distributor scrapers.
 """
 
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd
 from supabase import Client
 
-from .database import batch_upsert_products, ensure_provider_exists
+from .database import (
+    batch_upsert_products,
+    count_provider_prices,
+    ensure_provider_exists,
+    purge_stale_prices,
+)
 from .normalizer import normalize_products_dataframe
 
 
@@ -80,11 +86,27 @@ class BaseScraper(ABC):
                 provider_name=self.provider_name,
                 portal_url=self.portal_url,
             )
-            batch_upsert_products(
+            previous_count = count_provider_prices(supabase, self.provider_id)
+            synced_before = datetime.now(UTC).isoformat()
+            stats = batch_upsert_products(
                 supabase=supabase,
                 df=df,
                 provider_id=self.provider_id,
                 chunk_size=chunk_size,
             )
+            # Solo se limpia si todos los lotes se cargaron; si falló alguno, sus filas
+            # quedarían con fecha vieja y se borrarían por error.
+            if stats.get("precios_procesados") == len(df):
+                purge_stale_prices(
+                    supabase=supabase,
+                    provider_id=self.provider_id,
+                    synced_before_iso=synced_before,
+                    extracted_count=len(df),
+                    previous_count=previous_count,
+                )
+            else:
+                print(
+                    f"[{self.provider_name}] ⚠️ Carga incompleta: se omite la limpieza de precios obsoletos."
+                )
 
         return df
