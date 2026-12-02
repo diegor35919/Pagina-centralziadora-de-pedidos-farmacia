@@ -21,12 +21,26 @@ on:
           - gava
           - midn
 
+# Evita que dos corridas escriban en Supabase al mismo tiempo.
+concurrency:
+  group: etl-scrapers
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROVIDER: ${{ inputs.provider || 'all' }}
+
 jobs:
-  run-etl:
-    name: Ejecutar Scrapers y Sincronizar Supabase
+  # ---------------------------------------------------------------------------
+  # 1. Proveedores que funcionan desde la nube de GitHub
+  # ---------------------------------------------------------------------------
+  etl-nube:
+    name: ETL en la nube (Mediven, Provefarma, Gava, MIDN)
+    if: ${{ (inputs.provider || 'all') != 'global_pharma' }}
     runs-on: ubuntu-latest
-    # Global Pharma solo: ~8 min de catálogo + ~6 min de búsqueda inversa EAN (GP_MAX_LOOKUPS=1000)
-    timeout-minutes: 45
+    timeout-minutes: 20
 
     steps:
       - name: Checkout del repositorio
@@ -64,10 +78,6 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           MEDIVEN_USER: ${{ secrets.MEDIVEN_USER }}
           MEDIVEN_PASSWORD: ${{ secrets.MEDIVEN_PASSWORD }}
-          MEDIVEN_PROVEEDOR_ID: ${{ secrets.MEDIVEN_PROVEEDOR_ID || '1' }}
-          GLOBAL_FARMA_GMAIL: ${{ secrets.GLOBAL_FARMA_GMAIL }}
-          GLOBAL_FARMA_PASSWORD: ${{ secrets.GLOBAL_FARMA_PASSWORD }}
-          GLOBAL_PHARMA_PROVEEDOR_ID: ${{ secrets.GLOBAL_PHARMA_PROVEEDOR_ID || '2' }}
           PROVEFARMA_USER: ${{ secrets.PROVEFARMA_USER }}
           PROVEFARMA_PASSWORD: ${{ secrets.PROVEFARMA_PASSWORD }}
           GAVA_USER: ${{ secrets.GAVA_USER }}
@@ -75,7 +85,7 @@ jobs:
           MIDN_USER: ${{ secrets.MIDN_USER }}
           MIDN_PASSWORD: ${{ secrets.MIDN_PASSWORD }}
         run: |
-          PROVIDER="${{ github.event.inputs.provider || 'all' }}"
+          if [ "$PROVIDER" = "all" ]; then PROVIDER="mediven,provefarma,gava,midn"; fi
           echo "Ejecutando ETL para: $PROVIDER"
           python -m etl.main --provider "$PROVIDER"
 
@@ -83,17 +93,54 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: scraper-debug
+          name: scraper-debug-nube
           path: etl/debug/
           if-no-files-found: ignore
           retention-days: 5
 
-      - name: Subir trazas de Playwright en caso de fallo
-        if: failure()
+  # ---------------------------------------------------------------------------
+  # 2. Global Pharma: Cloudflare bloquea las IPs de GitHub Actions, así que corre
+  #    en un runner self-hosted (el PC de la farmacia, etiqueta "farmacia-local").
+  #    Va después de etl-nube porque resuelve sus EAN con los barcodes que
+  #    Mediven y Provefarma acaban de publicar.
+  #    Si el PC está apagado, el job queda en cola hasta que el runner se conecte
+  #    (GitHub lo cancela a las 24 h).
+  # ---------------------------------------------------------------------------
+  etl-global-pharma:
+    name: ETL Global Pharma (runner local)
+    needs: etl-nube
+    if: ${{ always() && !cancelled() && contains(fromJSON('["all", "global_pharma"]'), inputs.provider || 'all') }}
+    runs-on: [self-hosted, linux, farmacia-local]
+    # ~8 min de catálogo + ~6 min de búsqueda inversa EAN (GP_MAX_LOOKUPS=1000)
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar entorno Python (venv persistente del runner)
+        run: |
+          VENV="$RUNNER_TOOL_CACHE/farmacia-etl-venv"
+          [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
+          "$VENV/bin/pip" install -q --upgrade pip
+          "$VENV/bin/pip" install -q -r etl/requirements.txt
+          # Sin --with-deps: no requiere sudo; el PC ya tiene las librerías del sistema.
+          "$VENV/bin/playwright" install chromium
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+
+      - name: Ejecutar Global Pharma
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          GLOBAL_FARMA_GMAIL: ${{ secrets.GLOBAL_FARMA_GMAIL }}
+          GLOBAL_FARMA_PASSWORD: ${{ secrets.GLOBAL_FARMA_PASSWORD }}
+        run: python -m etl.main --provider global_pharma
+
+      - name: Subir capturas de diagnóstico de Global Pharma
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-failure-traces
-          path: |
-            trace_fallo*.zip
-            etl/trace_fallo*.zip
+          name: scraper-debug-global-pharma
+          path: etl/debug/
+          if-no-files-found: ignore
           retention-days: 5

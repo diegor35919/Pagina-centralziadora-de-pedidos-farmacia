@@ -9,6 +9,7 @@ Usage:
     python main.py                     # Runs all configured providers
     python main.py --provider mediven  # Runs only Mediven
     python main.py --provider global_pharma
+    python main.py --provider mediven,provefarma  # Varios, separados por coma
     python main.py --no-db             # Dry-run without database sync
 """
 
@@ -45,15 +46,32 @@ PROVIDERS: dict[str, type[BaseScraper]] = {
 }
 
 
+def _parse_providers(value: str) -> list[str]:
+    keys = [k.strip() for k in value.split(",") if k.strip()]
+    if keys == ["all"]:
+        return list(PROVIDERS)
+    unknown = [k for k in keys if k not in PROVIDERS]
+    if not keys or unknown:
+        raise argparse.ArgumentTypeError(
+            f"proveedor(es) inválido(s): {', '.join(unknown) or value!r}. Opciones: all, {', '.join(PROVIDERS)}"
+        )
+    return keys
+
+
+def _has_credentials(scraper: BaseScraper) -> bool:
+    """Un scraper sin credenciales configuradas se omite a propósito (no es un fallo)."""
+    return bool(getattr(scraper, "user", "") and getattr(scraper, "password", ""))
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Orquestador ETL para Cotizador de Farmacias"
     )
     parser.add_argument(
         "--provider",
-        choices=["all", *list(PROVIDERS.keys())],
+        type=_parse_providers,
         default="all",
-        help="Distribuidor a sincronizar (por defecto: all)",
+        help=f"Distribuidor(es) a sincronizar, separados por coma: all, {', '.join(PROVIDERS)} (por defecto: all)",
     )
     parser.add_argument(
         "--no-db",
@@ -74,7 +92,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-async def run_orchestrator() -> None:
+async def run_orchestrator() -> int:
     args = parse_args()
 
     if args.trace:
@@ -88,7 +106,7 @@ async def run_orchestrator() -> None:
     print("=" * 70)
     print("  FARMACIA PEDIDOS | Orquestador ETL de Distribuidores B2B")
     print(f"  Inicio: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"  Objetivo: {args.provider.upper()}")
+    print(f"  Objetivo: {', '.join(args.provider).upper()}")
     print("=" * 70)
 
     supabase_client = None
@@ -100,9 +118,7 @@ async def run_orchestrator() -> None:
             print(f"[Orquestador] ⚠️ No se pudo inicializar Supabase: {e}")
             print("[Orquestador] ℹ️ Continuando en modo dry-run (--no-db)...")
 
-    selected_keys = (
-        list(PROVIDERS.keys()) if args.provider == "all" else [args.provider]
-    )
+    selected_keys = args.provider
 
     summary_results: list[dict] = []
     total_start = time.perf_counter()
@@ -123,7 +139,9 @@ async def run_orchestrator() -> None:
                     "provider": scraper_instance.provider_name,
                     "id": scraper_instance.provider_id,
                     "items": len(df),
-                    "status": "OK" if len(df) > 0 else "SIN DATOS / OMITIDO",
+                    "status": "OK"
+                    if len(df) > 0
+                    else ("FALLÓ" if _has_credentials(scraper_instance) else "OMITIDO"),
                     "time_sec": round(elapsed, 2),
                 }
             )
@@ -158,6 +176,16 @@ async def run_orchestrator() -> None:
     print("=" * 70)
     print(f"Tiempo total: {round(total_time, 2)} segundos.")
 
+    failed = [
+        r["provider"]
+        for r in summary_results
+        if r["status"] != "OK" and r["status"] != "OMITIDO"
+    ]
+    if failed:
+        print(f"[Orquestador] ❌ Proveedores con fallo: {', '.join(failed)}")
+        return 1
+    return 0
+
 
 if __name__ == "__main__":
-    asyncio.run(run_orchestrator())
+    sys.exit(asyncio.run(run_orchestrator()))
