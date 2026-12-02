@@ -19,7 +19,7 @@ interface ConsultaEnVivo {
   /** Resultado de búsqueda al que corresponde (para descartar respuestas viejas). */
   para: ResultadoBusqueda;
   data: ResultadoStockEnVivo | null;
-  error: boolean;
+  aviso: string | null;
 }
 
 /** Muestra los resultados y, en paralelo, verifica el stock en vivo. */
@@ -43,11 +43,21 @@ function ResultadosConStockEnVivo({
     verificarStockEnVivo(clave.split(","))
       .then((res) => {
         if (!cancelado) {
-          setConsulta({ para: resultado, data: res.data ?? null, error: !res.success });
+          setConsulta({
+            para: resultado,
+            data: res.data ?? null,
+            aviso: res.success ? (res.data?.aviso ?? null) : (res.error ?? "No se pudo consultar el stock en vivo."),
+          });
         }
       })
       .catch(() => {
-        if (!cancelado) setConsulta({ para: resultado, data: null, error: true });
+        if (!cancelado) {
+          setConsulta({
+            para: resultado,
+            data: null,
+            aviso: "No se pudo contactar al servidor para consultar el stock en vivo.",
+          });
+        }
       });
     return () => {
       cancelado = true;
@@ -63,7 +73,7 @@ function ResultadosConStockEnVivo({
       terminoBuscado={termino}
       enVivo={actual?.data}
       verificando={hayQueVerificar && !actual ? PROVEEDOR_EN_VIVO : null}
-      errorEnVivo={actual?.error ?? false}
+      avisoEnVivo={actual?.aviso ?? null}
     />
   );
 }

@@ -82,6 +82,8 @@ export interface ResultadoStockEnVivo {
   porBarcode: Record<string, StockEnVivo>;
   /** Momento de la consulta (ISO, UTC). */
   consultadoEn: string;
+  /** Motivo por el que no hay datos en vivo (se muestra al usuario), si aplica. */
+  aviso?: string;
 }
 
 // ---------------------------------------------------------------------------
