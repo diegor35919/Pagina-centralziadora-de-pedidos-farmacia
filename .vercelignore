@@ -1,0 +1,9 @@
+# Vercel solo despliega el frontend Next.js.
+# El ETL corre en GitHub Actions / runner local, no en Vercel.
+etl/
+sql/
+.github/
+.venv/
+*.zip
+bandit*.txt
+ruff_report.txt
