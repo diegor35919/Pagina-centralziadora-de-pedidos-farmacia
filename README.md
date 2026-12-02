@@ -46,7 +46,7 @@ Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `004…` (eje
 - **Login obligatorio:** `src/proxy.ts` redirige a `/login` sin sesión, y cada Server Action vuelve a validar la sesión.
 - **RLS:** solo los usuarios en `usuarios_farmacia` pueden leer catálogo y precios. Una cuenta nueva no ve nada hasta que se agrega a esa tabla.
 - **Claves:** el frontend usa solo la clave pública de Supabase. La `service_role` la usa únicamente el ETL (GitHub Secrets / `etl/.env`) y **nunca** va en Vercel.
-- **Credenciales de Provefarma en Vercel:** `PROVEFARMA_USER` / `PROVEFARMA_PASSWORD` se usan solo en el servidor (Server Action) para el stock en vivo; no llevan prefijo `NEXT_PUBLIC_` y nunca llegan al navegador.
+- **Credenciales de proveedores en Vercel:** `PROVEFARMA_USER` / `PROVEFARMA_PASSWORD` y `GAVA_USER` / `GAVA_PASSWORD` se usan solo en el servidor (Server Action) para el stock en vivo; no llevan prefijo `NEXT_PUBLIC_` y nunca llegan al navegador.
 
 ---
 
@@ -63,7 +63,8 @@ Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `004…` (eje
 Cada proveedor es una clase en `etl/providers/` que hereda de `core/base_scraper.py`. El ciclo es siempre: **extraer → normalizar → cargar → limpiar**. La limpieza borra los precios de productos que el proveedor dejó de vender, pero **no borra nada** si la descarga trajo menos del 80 % de los precios previos o si falló algún lote de la carga.
 
 ### Stock en vivo
-Al mostrar resultados, la web consulta en paralelo el portal de Provefarma (`verificarStockEnVivo` en `src/app/actions.ts` → `src/lib/provefarma.ts`) y reemplaza su stock y precio por los actuales, marcados como **● en vivo**. Las ofertas sin stock van al final y no compiten por "Mejor precio". Si la consulta falla o no hay credenciales, se muestran los datos del ETL.
+Al mostrar resultados, la web consulta en paralelo, y por separado, los portales de **Provefarma** y **Gava** (`verificarStockEnVivo` en `src/app/actions.ts` → `src/lib/provefarma.ts` y `src/lib/gava.ts`). Reemplaza su stock y precio por los actuales, marcados como **● en vivo**, y cada fila se actualiza apenas responde su proveedor. Las ofertas sin stock van al final y no compiten por "Mejor precio".
+- Tope de tiempo: 4 s para Provefarma y 6 s para Gava, que consulta producto por producto (~0,5 s en una búsqueda normal, ~3 s con 60 productos). Si un proveedor falla, se demora o no tiene credenciales, se muestran los datos del ETL sin avisos al usuario. El motivo queda en Vercel → Logs (buscar `[Stock en vivo]`).
 - Mediven no informa stock en su API, y Global Pharma bloquea las IPs de servidores (Cloudflare), así que esos dos siguen con los datos del ETL.
 
 ---
@@ -143,4 +144,4 @@ Antes de abrir un PR:
 npm run lint && npx tsc --noEmit && npm run build
 ```
 
-**Deploy:** Vercel publica automáticamente cada merge a `main` (`vercel.json`: un solo proyecto Next.js; `.vercelignore` excluye el ETL). Variables en Vercel: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` y, para el stock en vivo, `PROVEFARMA_USER` y `PROVEFARMA_PASSWORD`. **Nunca** la `service_role`.
+**Deploy:** Vercel publica automáticamente cada merge a `main` (`vercel.json`: un solo proyecto Next.js; `.vercelignore` excluye el ETL). Variables en Vercel: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` y, para el stock en vivo, `PROVEFARMA_USER`, `PROVEFARMA_PASSWORD`, `GAVA_USER` y `GAVA_PASSWORD` (después de agregarlas: Redeploy). **Nunca** la `service_role`.

@@ -18,10 +18,10 @@ interface ResultsTableProps {
   productos: ProductoCotizado[];
   truncado: boolean;
   terminoBuscado: string;
-  /** Stock y precio consultados en vivo (null mientras no hay o si falló). */
-  enVivo?: ResultadoStockEnVivo | null;
-  /** Nombre del proveedor que se está verificando en vivo, si hay una consulta en curso. */
-  verificando?: string | null;
+  /** Stock y precio consultados en vivo, por nombre de proveedor. */
+  enVivo?: Record<string, ResultadoStockEnVivo>;
+  /** Proveedores con una consulta en vivo en curso. */
+  verificando?: string[];
 }
 
 interface OfertaMostrada extends OfertaProveedor {
@@ -31,21 +31,22 @@ interface OfertaMostrada extends OfertaProveedor {
 /** Aplica el stock en vivo y ordena: primero con stock (por precio), luego sin stock. */
 function prepararOfertas(
   producto: ProductoCotizado,
-  enVivo: ResultadoStockEnVivo | null | undefined
+  enVivo: Record<string, ResultadoStockEnVivo> | undefined
 ): OfertaMostrada[] {
-  const vivo = enVivo?.porBarcode[producto.barcode];
   return producto.ofertas
-    .map((oferta) =>
-      vivo && enVivo && oferta.nombre_proveedor === enVivo.proveedor
+    .map((oferta) => {
+      const consulta = enVivo?.[oferta.nombre_proveedor];
+      const vivo = consulta?.porBarcode[producto.barcode];
+      return vivo && consulta
         ? {
             ...oferta,
             stock: vivo.stock,
             precio_final: vivo.precio ?? oferta.precio_final,
-            fecha_actualizacion: enVivo.consultadoEn,
+            fecha_actualizacion: consulta.consultadoEn,
             enVivo: true,
           }
-        : { ...oferta, enVivo: false }
-    )
+        : { ...oferta, enVivo: false };
+    })
     .sort(
       (a, b) =>
         Number(b.stock > 0) - Number(a.stock > 0) || a.precio_final - b.precio_final
@@ -109,8 +110,8 @@ function ProductoCard({
   verificando,
 }: {
   producto: ProductoCotizado;
-  enVivo?: ResultadoStockEnVivo | null;
-  verificando?: string | null;
+  enVivo?: Record<string, ResultadoStockEnVivo>;
+  verificando?: string[];
 }) {
   const ofertas = prepararOfertas(producto, enVivo);
   const disponibles = ofertas.filter((o) => o.stock > 0);
@@ -158,7 +159,8 @@ function ProductoCard({
           const sinStock = oferta.stock <= 0;
           const esMejor = idx === 0 && comparable && !sinStock;
           const diferencia = sinStock ? 0 : oferta.precio_final - mejor;
-          const enVerificacion = !oferta.enVivo && verificando === oferta.nombre_proveedor;
+          const enVerificacion =
+            !oferta.enVivo && (verificando?.includes(oferta.nombre_proveedor) ?? false);
           const stock = enVerificacion
             ? { label: "verificando…", color: "text-slate-400 animate-pulse" }
             : formatStock(oferta);
