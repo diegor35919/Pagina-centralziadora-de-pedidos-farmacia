@@ -13,10 +13,11 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
  ──────────────────────    ──────────────────────────────    ─────────────────    ────────────────────────────
  Mediven (API v4)      ─┐                                                           Vercel · login obligatorio
  Provefarma (Salesforce)├─► extraer → normalizar → cargar ─► PostgreSQL + RLS ◄──  búsqueda por nombre o EAN,
- Global Pharma (web)   ─┘   (providers/) (pandas)  (upsert)   + Supabase Auth       resultados agrupados por producto
+ Gava (Odoo JSON-RPC)   │   (providers/) (pandas)  (upsert)   + Supabase Auth       resultados agrupados por producto
+ Global Pharma (web)   ─┘
         ▲
         └── GitHub Actions: lunes a sábado 07:00 y 15:00 (Chile)
-            · Mediven y Provefarma en servidores de GitHub
+            · Mediven, Provefarma y Gava en servidores de GitHub
             · Global Pharma en el runner del PC de la farmacia (Cloudflare bloquea IPs de GitHub)
 ```
 
@@ -56,7 +57,8 @@ Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `004…` (eje
 | **Mediven** | API del portal v4 (`B2BAuthService.Login` → JWT → `B2BService/GetInventario`) | GitHub | Precios del cliente con descuento. No informa stock: se guarda 100 = "Disponible" |
 | **Provefarma** | API Salesforce Commerce (login → categorías → productos → precios) | GitHub | Todas las categorías. Solo el estado `VIGENT` se puede pedir: `NOCOMP`, `NOCOMI`, etc. se guardan con stock 0 aunque informen unidades. **Stock en vivo** en la web |
 | **Global Pharma** | Playwright (login + selección de empresa) y API interna | **Runner local** | Sin EAN en el catálogo: se resuelve buscando en el portal cada EAN conocido (búsqueda inversa) |
-| Gava, MIDN | Pendientes | — | Solo esqueleto; sin credenciales se omiten |
+| **Gava** | API JSON-RPC de Odoo 18 (login → `product.product` con EAN → `/website_sale/get_combination_info` por producto) | GitHub | Precio de cliente (el de la tienda) y stock disponible (`free_qty`). ~3.000 productos en ~2 min, 6 consultas en paralelo |
+| MIDN (Droguería Ñuñoa) | Desactivado | — | Cuenta de empresa bloqueada y login con reCAPTCHA: no intenta iniciar sesión. Pedir a la droguería un catálogo exportable |
 
 Cada proveedor es una clase en `etl/providers/` que hereda de `core/base_scraper.py`. El ciclo es siempre: **extraer → normalizar → cargar → limpiar**. La limpieza borra los precios de productos que el proveedor dejó de vender, pero **no borra nada** si la descarga trajo menos del 80 % de los precios previos o si falló algún lote de la carga.
 
@@ -120,7 +122,9 @@ Opciones de `main.py`: `--provider all|mediven|provefarma|global_pharma|gava|mid
 1. Crear `etl/providers/<nombre>.py` con una clase que herede de `BaseScraper` e implemente `extract()`, devolviendo dicts con `codigo` (EAN), `nombre_producto`, `precio` y `stock`.
 2. Registrarla en `etl/providers/__init__.py` y en `PROVIDERS` de `etl/main.py`.
 3. Agregar credenciales a `etl/.env.example`, a GitHub Secrets y al job correspondiente de `.github/workflows/scraper_cron.yml`.
-4. Probar con `--no-db` antes de la carga real.
+4. **Antes del primer login**, revisar sin credenciales si el portal tiene captcha o protección antibots: descargar la página de login y buscar `recaptcha`, `hcaptcha`, `turnstile` o `cf-chl`. Si lo tiene, no automatizarlo: pedir al proveedor un catálogo exportable o una API.
+5. Un solo login por corrida y **sin reintentos** si falla (evita bloquear la cuenta); pocas consultas en paralelo.
+6. Probar con `--no-db` antes de la carga real.
 
 ---
 

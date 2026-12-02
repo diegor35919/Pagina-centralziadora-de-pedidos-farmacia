@@ -41,7 +41,7 @@ jobs:
   # 1. Proveedores que funcionan desde la nube de GitHub
   # ---------------------------------------------------------------------------
   etl-nube:
-    name: ETL en la nube (Mediven, Provefarma, Gava, MIDN)
+    name: ETL en la nube (Mediven, Provefarma, Gava)
     if: ${{ (inputs.provider || 'all') != 'global_pharma' }}
     runs-on: ubuntu-latest
     # Provefarma completo (~8.000 productos) tarda ~6 min.
@@ -87,10 +87,8 @@ jobs:
           PROVEFARMA_PASSWORD: ${{ secrets.PROVEFARMA_PASSWORD }}
           GAVA_USER: ${{ secrets.GAVA_USER }}
           GAVA_PASSWORD: ${{ secrets.GAVA_PASSWORD }}
-          MIDN_USER: ${{ secrets.MIDN_USER }}
-          MIDN_PASSWORD: ${{ secrets.MIDN_PASSWORD }}
         run: |
-          if [ "$PROVIDER" = "all" ]; then PROVIDER="mediven,provefarma,gava,midn"; fi
+          if [ "$PROVIDER" = "all" ]; then PROVIDER="mediven,provefarma,gava"; fi
           echo "Ejecutando ETL para: $PROVIDER"
           python -m etl.main --provider "$PROVIDER"
 
