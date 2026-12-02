@@ -41,7 +41,7 @@ ALTER TABLE proveedor_codigo_ean ENABLE ROW LEVEL SECURITY;
 -- Datos iniciales de proveedores
 -- ============================================================
 INSERT INTO proveedores (id_proveedor, nombre, url_portal) VALUES
-    (1, 'Mediven', 'https://b2b.mediven.cl'),
+    (1, 'Mediven', 'https://b2b.mediven.cl:8387'),
     (2, 'Global Pharma', 'https://b2b.global-pharma.cl'),
     (3, 'Provefarma', 'https://b2b.provefarma.cl'),
     (4, 'Gava', 'https://gava.cl'),

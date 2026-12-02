@@ -1,224 +1,137 @@
 # 💊 Cotizador B2B para Farmacia
 
-Sistema de cotización centralizada que compara precios de medicamentos entre distintos proveedores (droguerías/laboratorios) en tiempo real, unificando el catálogo estrictamente por **código de barras EAN**.
+Compara los precios de las droguerías para la farmacia. Un ETL descarga dos veces al día los catálogos de los proveedores, los une por **código de barras (EAN)** y los guarda en Supabase. La web muestra, por producto, qué proveedor lo vende más barato.
+
+**Producción:** https://pagina-centralziadora-de-pedidos-fa.vercel.app (requiere login)
 
 ---
 
-## 🏗 Stack Tecnológico
+## Arquitectura
+
+```
+ Portales de droguerías          ETL (Python, etl/)                 Supabase            Frontend (Next.js, src/)
+ ──────────────────────    ──────────────────────────────    ─────────────────    ────────────────────────────
+ Mediven (API v4)      ─┐                                                           Vercel · login obligatorio
+ Provefarma (Salesforce)├─► extraer → normalizar → cargar ─► PostgreSQL + RLS ◄──  búsqueda por nombre o EAN,
+ Global Pharma (web)   ─┘   (providers/) (pandas)  (upsert)   + Supabase Auth       resultados agrupados por producto
+        ▲
+        └── GitHub Actions: lunes a sábado 07:00 y 15:00 (Chile)
+            · Mediven y Provefarma en servidores de GitHub
+            · Global Pharma en el runner del PC de la farmacia (Cloudflare bloquea IPs de GitHub)
+```
 
 | Capa | Tecnología |
-|------|-----------|
-| Frontend | React, Next.js 14 (App Router), TypeScript |
-| Estilos | Tailwind CSS |
-| Backend | Next.js Server Actions |
-| Base de datos | PostgreSQL vía **Supabase** |
-| ETL / Scraping | Python 3.11+, Playwright (async), Pandas |
+|---|---|
+| Frontend | Next.js 16 (App Router, Cache Components), React 19, TypeScript, Tailwind 4 |
+| Auth | Supabase Auth (correo + contraseña, sin registro público) |
+| Base de datos | Supabase PostgreSQL con Row Level Security |
+| ETL | Python 3.12, requests, Playwright, pandas |
+| CI/CD | GitHub Actions (calidad + ETL programado), Vercel (deploy del frontend) |
+
+### Base de datos
+
+| Tabla | Contenido |
+|---|---|
+| `productos` | Catálogo maestro: `barcode` (EAN, clave) y nombre |
+| `proveedores` | Mediven (1), Global Pharma (2), Provefarma (3), Gava (4), MIDN (5) |
+| `producto_proveedor` | Precio y stock de cada producto en cada proveedor |
+| `proveedor_codigo_ean` | EAN → código interno de Global Pharma (su catálogo no trae EAN) |
+| `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
+
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…`, `003…` (ejecutar en orden en el SQL Editor de Supabase).
+
+### Seguridad
+
+- **Login obligatorio:** `src/proxy.ts` redirige a `/login` sin sesión, y cada Server Action vuelve a validar la sesión.
+- **RLS:** solo los usuarios en `usuarios_farmacia` pueden leer catálogo y precios. Una cuenta nueva no ve nada hasta que se agrega a esa tabla.
+- **Claves:** el frontend usa solo la clave pública de Supabase. La `service_role` la usa únicamente el ETL (GitHub Secrets / `etl/.env`) y **nunca** va en Vercel.
 
 ---
 
-## 📁 Estructura del Proyecto
+## Proveedores
 
-```
-farmaciaPedidos/
-├── sql/
-│   └── schema.sql              # Schema PostgreSQL + datos de ejemplo
-├── etl/
-│   ├── scraper_mediven.py      # Script ETL principal (Playwright + Supabase)
-│   ├── requirements.txt        # Dependencias Python
-│   └── .env.example            # Variables de entorno ETL
-├── src/
-│   ├── types/
-│   │   └── index.ts            # Interfaces TypeScript globales
-│   ├── lib/
-│   │   └── supabase/
-│   │       ├── server.ts       # Cliente Supabase para Server Components
-│   │       └── client.ts       # Cliente Supabase para Client Components
-│   └── app/
-│       ├── layout.tsx          # Layout raíz
-│       ├── globals.css         # Estilos globales
-│       ├── page.tsx            # Página principal (Server Component)
-│       ├── actions.ts          # Server Actions (búsqueda con JOIN SQL)
-│       └── components/
-│           ├── CotizadorClient.tsx  # Orquestador de estado (Client)
-│           ├── SearchBar.tsx        # Campo de búsqueda
-│           ├── ResultsTable.tsx     # Tabla de resultados
-│           ├── StatsBar.tsx         # Estadísticas del catálogo
-│           └── LoadingSpinner.tsx   # Indicador de carga
-└── .env.local.example          # Variables de entorno Next.js
-```
+| Proveedor | Cómo se extrae | Dónde corre | Notas |
+|---|---|---|---|
+| **Mediven** | API del portal v4 (`B2BAuthService.Login` → JWT → `B2BService/GetInventario`) | GitHub | Precios del cliente con descuento. No informa stock: se guarda 100 = "Disponible" |
+| **Provefarma** | API Salesforce Commerce (login → categorías → productos → precios) | GitHub | Todas las categorías |
+| **Global Pharma** | Playwright (login + selección de empresa) y API interna | **Runner local** | Sin EAN en el catálogo: se resuelve buscando en el portal cada EAN conocido (búsqueda inversa) |
+| Gava, MIDN | Pendientes | — | Solo esqueleto; sin credenciales se omiten |
+
+Cada proveedor es una clase en `etl/providers/` que hereda de `core/base_scraper.py`. El ciclo es siempre: **extraer → normalizar → cargar → limpiar**. La limpieza borra los precios de productos que el proveedor dejó de vender, pero **no borra nada** si la descarga trajo menos del 80 % de los precios previos o si falló algún lote de la carga.
 
 ---
 
-## 🚀 Configuración Inicial
+## Operación diaria
 
-### 1. Configurar Supabase
+### Agregar un usuario de la farmacia
+1. Supabase → **Authentication → Users → Add user** (marcar *Auto Confirm User*).
+2. Supabase → **SQL Editor**:
+   ```sql
+   INSERT INTO usuarios_farmacia (user_id, nombre)
+   SELECT id, 'Nombre' FROM auth.users WHERE email = 'correo@ejemplo.cl';
+   ```
+Para quitar el acceso: `DELETE FROM usuarios_farmacia WHERE user_id = (SELECT id FROM auth.users WHERE email = '…');`
 
-1. Crea un proyecto en [supabase.com](https://supabase.com)
-2. Ve a **SQL Editor** y ejecuta el schema:
+### Ver o lanzar el ETL
+- GitHub → **Actions → ETL Scrapers Cron**: historial, logs en vivo y **Run workflow** para lanzarlo a mano (todos o un proveedor).
+- Si un proveedor con credenciales no trae datos, la corrida queda en **rojo** y GitHub avisa por correo.
+- Si falla el login de Global Pharma, la corrida guarda una captura y el HTML de la página como artifact (`scraper-debug-…`).
+
+### Runner local (Global Pharma)
+El PC de la farmacia está registrado como runner `farmacia-pc` (etiqueta `farmacia-local`) y corre como servicio de systemd.
+- **Tiene que estar prendido a las 07:00 y 15:00.** Si está apagado, el job queda en cola y GitHub lo cancela a las 24 h.
+- Estado: `sudo systemctl status 'actions.runner.*'` o GitHub → Settings → Actions → Runners.
+- Reiniciar: `cd ~/actions-runner && sudo ./svc.sh stop && sudo ./svc.sh start`.
+
+### Cambiar una contraseña de proveedor
+Actualizar el valor en `etl/.env` (local) **y** en GitHub → Settings → Secrets and variables → Actions (o `gh secret set NOMBRE`).
+
+### Si los precios se ven viejos
+La web marca en ámbar (⚠) todo precio con más de 24 h. Revisar en Actions la última corrida de ese proveedor y, para Global Pharma, que el PC y el runner estén encendidos.
+
+---
+
+## Desarrollo local
 
 ```bash
-# Copiar y pegar el contenido de sql/schema.sql en el SQL Editor de Supabase
-```
-
-3. Copia las credenciales desde **Project Settings → API**
-
-### 2. Configurar el Frontend (Next.js)
-
-```bash
-# Instalar dependencias (ya instaladas si clonaste el repo)
+# Frontend
+cp .env.example .env        # completar con las claves públicas de Supabase
 npm install
+npm run dev                 # http://localhost:3000
 
-# Crear archivo de variables de entorno
-cp .env.local.example .env.local
+# ETL
+python3 -m venv .venv
+.venv/bin/pip install -r etl/requirements-dev.txt
+.venv/bin/playwright install chromium
+cp etl/.env.example etl/.env  # completar credenciales
+cd etl
+../.venv/bin/python main.py --provider mediven --no-db   # prueba sin escribir en Supabase
+../.venv/bin/python main.py --provider mediven,provefarma # carga real
 ```
 
-Edita `.env.local` con tus credenciales de Supabase:
+Opciones de `main.py`: `--provider all|mediven|provefarma|global_pharma|gava|midn` (varios separados por coma), `--no-db` (dry-run), `--chunk-size N`.
 
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://tu-proyecto.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=tu_anon_key_aqui
-```
+### Agregar un proveedor nuevo
+1. Crear `etl/providers/<nombre>.py` con una clase que herede de `BaseScraper` e implemente `extract()`, devolviendo dicts con `codigo` (EAN), `nombre_producto`, `precio` y `stock`.
+2. Registrarla en `etl/providers/__init__.py` y en `PROVIDERS` de `etl/main.py`.
+3. Agregar credenciales a `etl/.env.example`, a GitHub Secrets y al job correspondiente de `.github/workflows/scraper_cron.yml`.
+4. Probar con `--no-db` antes de la carga real.
 
-### 3. Ejecutar en desarrollo
+---
 
+## Calidad y CI/CD
+
+**`devsecops-ci.yml`** corre en cada PR y push a `main`:
+
+1. **Gitleaks**: secretos filtrados en el historial.
+2. **Python**: Ruff (lint + formato), Bandit (SAST), pip-audit (CVEs) y **pytest** (`etl/tests`).
+3. **Frontend**: ESLint y `npm audit --audit-level=high`.
+4. **Approval Gate**: solo pasa si todo lo anterior pasó.
+
+Antes de abrir un PR:
 ```bash
-npm run dev
+.venv/bin/ruff check etl && .venv/bin/ruff format --check etl && .venv/bin/python -m pytest etl/tests -q
+npm run lint && npx tsc --noEmit && npm run build
 ```
 
-Abre [http://localhost:3000](http://localhost:3000) en tu navegador.
-
----
-
-## 🐍 Configurar el ETL Python
-
-### 1. Crear entorno virtual e instalar dependencias
-
-```bash
-cd etl/
-python -m venv venv
-source venv/bin/activate   # Linux/macOS
-# venv\Scripts\activate   # Windows
-
-pip install -r requirements.txt
-playwright install chromium
-```
-
-### 2. Configurar variables de entorno
-
-```bash
-cp .env.example .env
-```
-
-Edita `etl/.env`:
-
-```env
-SUPABASE_URL=https://tu-proyecto.supabase.co
-SUPABASE_KEY=tu_service_role_key   # Usar service_role para ETL
-MEDIVEN_EMAIL=tu_email@farmacia.com
-MEDIVEN_PASSWORD=tu_password
-MEDIVEN_PROVEEDOR_ID=1
-```
-
-### 3. Ejecutar el script ETL
-
-```bash
-# Modo normal (requiere acceso al portal Mediven)
-python scraper_mediven.py
-
-# Modo demo/prueba con datos simulados
-MOCK_DATA=1 python scraper_mediven.py
-```
-
----
-
-## 🗄 Schema de Base de Datos
-
-```sql
--- Catálogo maestro (clave primaria: EAN)
-productos (barcode PK, nombre_comercial)
-
--- Proveedores registrados
-proveedores (id_proveedor PK, nombre, url_portal)
-
--- Precios y stock por proveedor (relación N:M)
-producto_proveedor (id PK, barcode FK, id_proveedor FK, precio_final, stock, fecha_actualizacion)
-  UNIQUE(barcode, id_proveedor)
-```
-
-### Query de cotización (referencia)
-
-```sql
-SELECT
-    prod.nombre_comercial,
-    prov.nombre          AS nombre_proveedor,
-    pp.precio_final,
-    pp.stock,
-    pp.fecha_actualizacion
-FROM producto_proveedor pp
-JOIN productos   prod ON pp.barcode       = prod.barcode
-JOIN proveedores prov ON pp.id_proveedor  = prov.id_proveedor
-WHERE prod.barcode           = '7801234567890'   -- Búsqueda exacta EAN
-   OR prod.nombre_comercial ILIKE '%paracetamol%' -- Búsqueda por nombre
-ORDER BY pp.precio_final ASC;
-```
-
----
-
-## 📊 Lógica de Upsert (ETL)
-
-El script ETL realiza un **upsert inteligente** en dos pasos:
-
-1. **`productos`** → `ON CONFLICT (barcode) DO NOTHING`  
-   Inserta nuevos productos sin sobrescribir descripciones existentes.
-
-2. **`producto_proveedor`** → `ON CONFLICT (barcode, id_proveedor) DO UPDATE`  
-   Actualiza precio, stock y fecha de actualización si el producto ya existía para ese proveedor.
-
----
-
-## ✨ Funcionalidades
-
-- 🔍 **Búsqueda dual**: por nombre comercial (ILIKE) o código EAN exacto
-- 🏆 **Precio más bajo destacado**: la primera fila siempre es el proveedor más económico
-- 📱 **Responsive**: vista de tabla en escritorio y tarjetas en móvil
-- 📊 **Estadísticas en tiempo real**: total de productos, proveedores y última actualización
-- ♿ **Accesible**: semántica HTML correcta, foco visible, roles ARIA
-- 🔄 **Multiproveedor**: arquitectura lista para agregar nuevos proveedores
-
----
-
-## 🔧 Scripts disponibles
-
-```bash
-npm run dev      # Servidor de desarrollo con hot reload
-npm run build    # Build de producción
-npm run start    # Servidor de producción
-npm run lint     # Linting con ESLint
-```
-
----
-
-## 📈 Agregar un Nuevo Proveedor
-
-1. Insertar en la tabla `proveedores`:
-```sql
-INSERT INTO proveedores (nombre, url_portal)
-VALUES ('Nuevo Proveedor', 'https://portal.nuevoproveedor.cl');
-```
-
-2. Duplicar `etl/scraper_mediven.py` como `etl/scraper_<proveedor>.py`
-3. Ajustar los selectores de login y tabla según el portal del proveedor
-4. Configurar `.env` con las nuevas credenciales y el `PROVEEDOR_ID` correspondiente
-
----
-
-## 🛡 Seguridad
-
-- Las claves `service_role` de Supabase **nunca** se exponen al cliente
-- El frontend usa únicamente la clave `anon` (segura para el browser)
-- Las Server Actions ejecutan en el servidor, evitando exposición de queries SQL
-- Las Row Level Security (RLS) de Supabase pueden activarse para mayor seguridad
-
----
-
-*Desarrollado para uso interno de farmacia — Sistema B2B de comparación de precios.*
+**Deploy:** Vercel publica automáticamente cada merge a `main` (`vercel.json`: un solo proyecto Next.js; `.vercelignore` excluye el ETL). Variables en Vercel: solo `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.

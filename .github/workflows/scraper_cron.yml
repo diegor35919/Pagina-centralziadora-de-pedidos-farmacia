@@ -31,6 +31,10 @@ permissions:
 
 env:
   PROVIDER: ${{ inputs.provider || 'all' }}
+  # Muestra los logs del ETL en vivo en GitHub Actions (sin esto Python los
+  # acumula y aparecen todos al final).
+  PYTHONUNBUFFERED: '1'
+
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -40,7 +44,8 @@ jobs:
     name: ETL en la nube (Mediven, Provefarma, Gava, MIDN)
     if: ${{ (inputs.provider || 'all') != 'global_pharma' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Provefarma completo (~8.000 productos) tarda ~6 min.
+    timeout-minutes: 30
 
     steps:
       - name: Checkout del repositorio

@@ -1,5 +1,7 @@
-playwright
-pandas
-supabase
-python-dotenv
-requests
+# Versiones fijas: una actualización no debe romper el ETL sin aviso.
+# Para actualizar: cambiar la versión aquí, probar en local y dejar que el CI (pip-audit) la valide.
+playwright==1.64.1
+pandas==3.1.0
+supabase==2.33.0
+python-dotenv==1.2.4
+requests==2.34.2
