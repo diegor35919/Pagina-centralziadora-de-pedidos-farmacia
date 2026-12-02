@@ -62,20 +62,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r etl/requirements.txt
 
-      - name: Cache de navegadores Playwright
-        uses: actions/cache@v4
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('etl/requirements.txt') }}
-
-      - name: Instalar binarios de Chromium
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: playwright install --with-deps chromium
-
-      - name: Instalar dependencias del sistema de Chromium (si hay cache)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: playwright install-deps chromium
+      # Mediven, Provefarma y Gava usan APIs (requests): no hace falta Chromium
+      # aquí. Solo Global Pharma usa navegador, y corre en el runner local.
 
       - name: Ejecutar Pipeline ETL
         env:
