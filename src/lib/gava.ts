@@ -106,6 +106,9 @@ async function consultar(barcodes: string[], cookie: string): Promise<Map<string
 
   const resultado = new Map<string, StockEnVivo>();
   const pendientes = [...(productos ?? [])];
+  const encontrados = pendientes.length;
+  let sinPrecio = 0;
+  const errores: string[] = [];
   const trabajador = async () => {
     for (let p = pendientes.shift(); p; p = pendientes.shift()) {
       if (!p.barcode || !p.product_tmpl_id) continue;
@@ -117,18 +120,30 @@ async function consultar(barcodes: string[], cookie: string): Promise<Map<string
         );
         const precio = Number(c?.price);
         // Igual que el ETL: sin precio o no comprable = no se cotiza (quedan los datos del ETL).
-        if (!c || c.is_combination_possible === false || !Number.isFinite(precio) || precio <= 0) continue;
+        if (!c || c.is_combination_possible === false || !Number.isFinite(precio) || precio <= 0) {
+          sinPrecio++;
+          continue;
+        }
         const stock = Number(c.free_qty);
         resultado.set(p.barcode.trim(), {
           precio,
           stock: Number.isFinite(stock) ? Math.max(Math.trunc(stock), 0) : 0,
         });
-      } catch {
-        // Un producto que falla no invalida al resto.
+      } catch (err) {
+        // Un producto que falla no invalida al resto, pero queda registrado.
+        errores.push(err instanceof Error ? err.message : String(err));
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(EN_PARALELO, pendientes.length) }, trabajador));
+
+  if (resultado.size < barcodes.length) {
+    console.warn(
+      `[Stock en vivo] Gava: ${barcodes.length} EAN pedidos, ${encontrados} encontrados en Odoo, ` +
+        `${resultado.size} con datos, ${sinPrecio} sin precio, ${errores.length} con error` +
+        (errores.length ? ` (primer error: ${errores[0].slice(0, 200)})` : "")
+    );
+  }
   return resultado;
 }
 

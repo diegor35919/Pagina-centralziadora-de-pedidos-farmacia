@@ -280,11 +280,15 @@ export async function verificarStockEnVivo(
     if (!auth.ok) return { success: false, error: auth.error };
     if (validos.length === 0) return { success: true, data: null };
 
+    const inicio = Date.now();
     const porBarcode =
       proveedor === "Gava"
         ? await stockGava(validos)
         : await stockProvefarma(auth.supabase, validos);
     if (!porBarcode) return { success: true, data: null };
+    console.info(
+      `[Stock en vivo] ${proveedor}: ${validos.length} EAN -> ${Object.keys(porBarcode).length} con datos en ${Date.now() - inicio} ms`
+    );
 
     return {
       success: true,
