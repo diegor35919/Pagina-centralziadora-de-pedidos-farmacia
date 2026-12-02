@@ -41,6 +41,31 @@ export interface ResultadoCotizacion {
 }
 
 // ---------------------------------------------------------------------------
+// Resultado agrupado por producto (lo que muestra el cotizador)
+// ---------------------------------------------------------------------------
+
+export interface OfertaProveedor {
+  nombre_proveedor: string;
+  url_portal: string | null;
+  precio_final: number;
+  stock: number;
+  fecha_actualizacion: string;
+}
+
+export interface ProductoCotizado {
+  barcode: string;
+  nombre_comercial: string;
+  /** Ofertas ordenadas de menor a mayor precio. */
+  ofertas: OfertaProveedor[];
+}
+
+export interface ResultadoBusqueda {
+  productos: ProductoCotizado[];
+  /** true si había más coincidencias que el máximo mostrado. */
+  truncado: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // Estado de la búsqueda en el componente
 // ---------------------------------------------------------------------------
 

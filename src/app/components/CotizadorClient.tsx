@@ -10,17 +10,17 @@ import { buscarProductos } from "@/app/actions";
 import { SearchBar } from "@/app/components/SearchBar";
 import { ResultsTable } from "@/app/components/ResultsTable";
 import { LoadingSpinner } from "@/app/components/LoadingSpinner";
-import type { ResultadoCotizacion } from "@/types";
+import type { ResultadoBusqueda } from "@/types";
 
 type UIState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "success"; resultados: ResultadoCotizacion[]; termino: string }
+  | { status: "success"; resultado: ResultadoBusqueda; termino: string }
   | { status: "error"; message: string };
 
 interface CotizadorClientProps {
   initialTerm?: string;
-  initialResults?: ResultadoCotizacion[] | null;
+  initialResults?: ResultadoBusqueda | null;
   initialError?: string | null;
 }
 
@@ -34,7 +34,7 @@ export function CotizadorClient({
       return { status: "error", message: initialError };
     }
     if (initialResults !== null) {
-      return { status: "success", resultados: initialResults, termino: initialTerm };
+      return { status: "success", resultado: initialResults, termino: initialTerm };
     }
     return { status: "idle" };
   });
@@ -61,7 +61,7 @@ export function CotizadorClient({
 
       setState({
         status: "success",
-        resultados: response.data,
+        resultado: response.data,
         termino,
       });
     });
@@ -95,7 +95,8 @@ export function CotizadorClient({
 
       {state.status === "success" && !isPending && (
         <ResultsTable
-          resultados={state.resultados}
+          productos={state.resultado.productos}
+          truncado={state.resultado.truncado}
           terminoBuscado={state.termino}
         />
       )}

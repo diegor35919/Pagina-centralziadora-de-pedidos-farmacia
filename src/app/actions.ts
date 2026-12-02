@@ -3,25 +3,36 @@
  * Server Actions — Cotizador B2B para Farmacia
  *
  * Incluye:
- * - buscarProductos: búsqueda interactiva (llamada desde Client Components)
- * - obtenerSugerencias: autocompletado
+ * - buscarProductos: búsqueda agrupada por producto (llamada desde Client Components)
  * - obtenerEstadisticas: datos del catálogo (llamada desde Server Components)
  */
 
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { ActionResponse, ResultadoCotizacion } from "@/types";
+import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
+import type { ActionResponse, OfertaProveedor, ProductoCotizado, ResultadoBusqueda } from "@/types";
 
 // ---------------------------------------------------------------------------
 // Tipos internos de la consulta Supabase
 // ---------------------------------------------------------------------------
 
-interface RawCotizacionRow {
+interface RawOfertaRow {
   barcode: string;
   precio_final: number;
   stock: number;
   fecha_actualizacion: string;
-  productos: { nombre_comercial: string } | null;
   proveedores: { nombre: string; url_portal: string | null } | null;
+}
+
+/** Máximo de productos distintos por búsqueda (cada uno trae todas sus ofertas). */
+const MAX_PRODUCTOS = 60;
+/** Máximo de palabras consideradas en una búsqueda por nombre. */
+const MAX_PALABRAS = 5;
+
+/**
+ * Escapa los comodines de LIKE (% y _) y la barra invertida para que el texto
+ * del usuario se busque literalmente.
+ */
+function escaparLike(texto: string): string {
+  return texto.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -36,7 +47,9 @@ export interface EstadisticasCatalogo {
 
 export async function obtenerEstadisticas(): Promise<ActionResponse<EstadisticasCatalogo>> {
   try {
-    const supabase = await createSupabaseServerClient();
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { supabase } = auth;
 
     const [{ count: totalProductos }, { count: totalProveedores }, { data: ultimaActualizacion }] =
       await Promise.all([
@@ -63,13 +76,13 @@ export async function obtenerEstadisticas(): Promise<ActionResponse<Estadisticas
 }
 
 // ---------------------------------------------------------------------------
-// Búsqueda principal de productos
+// Búsqueda principal de productos (agrupada por producto)
 // ---------------------------------------------------------------------------
 
 export async function buscarProductos(
   termino: string
-): Promise<ActionResponse<ResultadoCotizacion[]>> {
-  const terminoLimpio = termino.trim();
+): Promise<ActionResponse<ResultadoBusqueda>> {
+  const terminoLimpio = termino.trim().replace(/\s+/g, " ").slice(0, 100);
   if (!terminoLimpio) {
     return { success: false, error: "El término de búsqueda no puede estar vacío." };
   }
@@ -78,97 +91,81 @@ export async function buscarProductos(
   }
 
   try {
-    const supabase = await createSupabaseServerClient();
-    const esPosibleBarcode = !terminoLimpio.includes(" ");
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { supabase } = auth;
 
-    let esBarcode = false;
-    if (esPosibleBarcode) {
-      const { count } = await supabase
-        .from("producto_proveedor")
-        .select("barcode", { count: "exact", head: true })
-        .eq("barcode", terminoLimpio);
-      if (count && count > 0) {
-        esBarcode = true;
+    // 1. Productos que coinciden: por EAN exacto o por todas las palabras del nombre.
+    let productosQuery = supabase.from("productos").select("barcode, nombre_comercial");
+    if (/^\d{8,14}$/.test(terminoLimpio)) {
+      productosQuery = productosQuery.eq("barcode", terminoLimpio);
+    } else {
+      for (const palabra of terminoLimpio.split(" ").slice(0, MAX_PALABRAS)) {
+        productosQuery = productosQuery.ilike("nombre_comercial", `%${escaparLike(palabra)}%`);
       }
     }
+    const { data: productos, error: errorProductos } = await productosQuery
+      .order("nombre_comercial")
+      .limit(MAX_PRODUCTOS + 1);
 
-    let query = supabase
+    if (errorProductos) {
+      console.error("[Action] Error Supabase (productos):", errorProductos);
+      return { success: false, error: "Error al consultar la base de datos." };
+    }
+    if (!productos || productos.length === 0) {
+      return { success: true, data: { productos: [], truncado: false } };
+    }
+
+    const truncado = productos.length > MAX_PRODUCTOS;
+    const seleccion = productos.slice(0, MAX_PRODUCTOS);
+
+    // 2. Todas las ofertas de esos productos, con su proveedor.
+    const { data: ofertas, error: errorOfertas } = await supabase
       .from("producto_proveedor")
-      .select(`
-        barcode,
-        precio_final,
-        stock,
-        fecha_actualizacion,
-        productos!inner (
-          nombre_comercial
-        ),
-        proveedores!inner (
-          nombre,
-          url_portal
-        )
-      `)
+      .select("barcode, precio_final, stock, fecha_actualizacion, proveedores!inner (nombre, url_portal)")
+      .in(
+        "barcode",
+        seleccion.map((p) => p.barcode)
+      )
       .order("precio_final", { ascending: true });
 
-    if (esBarcode) {
-      query = query.eq("barcode", terminoLimpio);
-    } else {
-      query = query.ilike("productos.nombre_comercial", `%${terminoLimpio}%`);
+    if (errorOfertas) {
+      console.error("[Action] Error Supabase (ofertas):", errorOfertas);
+      return { success: false, error: "Error al consultar la base de datos." };
     }
 
-    const { data, error } = await query;
-
-    if (error) {
-      console.error("[Action] Error Supabase:", error);
-      return { success: false, error: `Error al consultar la base de datos: ${error.message}` };
+    // 3. Agrupar por producto.
+    const ofertasPorBarcode = new Map<string, OfertaProveedor[]>();
+    for (const row of (ofertas ?? []) as unknown as RawOfertaRow[]) {
+      if (!row.proveedores) continue;
+      const lista = ofertasPorBarcode.get(row.barcode) ?? [];
+      lista.push({
+        nombre_proveedor: row.proveedores.nombre,
+        url_portal: row.proveedores.url_portal,
+        precio_final: Number(row.precio_final),
+        stock: row.stock,
+        fecha_actualizacion: row.fecha_actualizacion,
+      });
+      ofertasPorBarcode.set(row.barcode, lista);
     }
 
-    if (!data || data.length === 0) {
-      return { success: true, data: [] };
-    }
+    const resultado: ProductoCotizado[] = seleccion
+      .map((p) => ({
+        barcode: p.barcode,
+        nombre_comercial: p.nombre_comercial,
+        ofertas: ofertasPorBarcode.get(p.barcode) ?? [],
+      }))
+      .filter((p) => p.ofertas.length > 0)
+      // Primero los que se pueden comparar (más proveedores), luego por nombre.
+      .sort(
+        (a, b) =>
+          b.ofertas.length - a.ofertas.length ||
+          a.nombre_comercial.localeCompare(b.nombre_comercial, "es")
+      );
 
-    const resultados: ResultadoCotizacion[] = (data as unknown as RawCotizacionRow[])
-      .filter((row) => row.productos && row.proveedores)
-      .map((row) => ({
-        barcode:              row.barcode,
-        nombre_comercial:     row.productos!.nombre_comercial,
-        nombre_proveedor:     row.proveedores!.nombre,
-        url_portal:           row.proveedores!.url_portal,
-        precio_final:         Number(row.precio_final),
-        stock:                row.stock,
-        fecha_actualizacion:  row.fecha_actualizacion,
-      }));
-
-    return { success: true, data: resultados };
+    return { success: true, data: { productos: resultado, truncado } };
   } catch (err) {
     console.error("[Action] Error inesperado:", err);
     return { success: false, error: "Ocurrió un error inesperado. Por favor intenta nuevamente." };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Sugerencias de autocompletado
-// ---------------------------------------------------------------------------
-
-export async function obtenerSugerencias(
-  prefijo: string
-): Promise<ActionResponse<Pick<ResultadoCotizacion, "barcode" | "nombre_comercial">[]>> {
-  const prefijolimpio = prefijo.trim();
-  if (prefijolimpio.length < 2) return { success: true, data: [] };
-
-  try {
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase
-      .from("productos")
-      .select("barcode, nombre_comercial")
-      .or(`nombre_comercial.ilike.%${prefijolimpio}%,barcode.ilike.%${prefijolimpio}%`)
-      .limit(10);
-
-    if (error) return { success: false, error: error.message };
-    return {
-      success: true,
-      data: (data || []) as Pick<ResultadoCotizacion, "barcode" | "nombre_comercial">[],
-    };
-  } catch {
-    return { success: false, error: "Error al obtener sugerencias." };
   }
 }

@@ -4,6 +4,7 @@
  * Es un Server Component que recibe los datos como props.
  */
 
+import { parseFechaUTC } from "@/lib/fechas";
 import type { EstadisticasCatalogo } from "@/app/actions";
 
 interface StatsBarProps {
@@ -19,7 +20,8 @@ function formatFechaCorta(iso: string | null): string {
       year: "numeric",
       hour: "2-digit",
       minute: "2-digit",
-    }).format(new Date(iso));
+      timeZone: "America/Santiago",
+    }).format(parseFechaUTC(iso));
   } catch {
     return iso;
   }
