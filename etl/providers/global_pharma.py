@@ -19,6 +19,7 @@ los EAN nuevos y los vencidos (GP_RECHECK_DAYS).
 
 import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from playwright.async_api import BrowserContext, Page, async_playwright
@@ -243,6 +244,26 @@ class GlobalPharmaScraper(BaseScraper):
             )
         return found
 
+    async def _dump_failure(self, page: Page, step: str) -> None:
+        """Guarda captura, HTML y metadatos de la página para diagnosticar un fallo."""
+        debug_dir = Path(
+            os.getenv("ETL_DEBUG_DIR", Path(__file__).resolve().parents[1] / "debug")
+        )
+        try:
+            debug_dir.mkdir(parents=True, exist_ok=True)
+            base = debug_dir / f"global_pharma_{step}"
+            await page.screenshot(path=f"{base}.png", full_page=True)
+            base.with_suffix(".html").write_text(await page.content(), encoding="utf-8")
+            title = await page.title()
+            base.with_suffix(".txt").write_text(
+                f"url: {page.url}\ntitle: {title}\n", encoding="utf-8"
+            )
+            print(
+                f"[{self.provider_name}] 📸 Diagnóstico guardado en {base}.* (url={page.url}, title={title!r})"
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[{self.provider_name}] ⚠️ No se pudo guardar el diagnóstico: {e}")
+
     # ----------------------------------------------------------------- extract
     async def extract(self) -> list[dict[str, Any]]:
         if not self.user or not self.password:
@@ -302,7 +323,11 @@ class GlobalPharmaScraper(BaseScraper):
                 )
                 page: Page = await context.new_page()
 
-                await self._login(page)
+                try:
+                    await self._login(page)
+                except Exception:
+                    await self._dump_failure(page, "login")
+                    raise
                 catalogo = await self._download_catalog(page)
                 print(
                     f"[{self.provider_name}] ✅ Catálogo descargado: {len(catalogo)} productos."

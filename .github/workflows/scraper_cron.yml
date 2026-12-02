@@ -79,6 +79,15 @@ jobs:
           echo "Ejecutando ETL para: $PROVIDER"
           python -m etl.main --provider "$PROVIDER"
 
+      - name: Subir capturas de diagnóstico de scrapers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scraper-debug
+          path: etl/debug/
+          if-no-files-found: ignore
+          retention-days: 5
+
       - name: Subir trazas de Playwright en caso de fallo
         if: failure()
         uses: actions/upload-artifact@v4

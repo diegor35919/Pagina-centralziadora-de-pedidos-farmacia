@@ -52,3 +52,4 @@ etl/*.png
 bandit*.txt
 ruff_report.txt
 etl/*.html
+etl/debug/
