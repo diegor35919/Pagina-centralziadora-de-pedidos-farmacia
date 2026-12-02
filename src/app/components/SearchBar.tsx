@@ -9,9 +9,10 @@ import { useRef } from "react";
 interface SearchBarProps {
   onBuscar: (termino: string) => void;
   isLoading: boolean;
+  initialValue?: string;
 }
 
-export function SearchBar({ onBuscar, isLoading }: SearchBarProps) {
+export function SearchBar({ onBuscar, isLoading, initialValue = "" }: SearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   function handleSubmit(e: React.FormEvent) {
@@ -22,6 +23,8 @@ export function SearchBar({ onBuscar, isLoading }: SearchBarProps) {
 
   return (
     <form
+      method="GET"
+      action="/"
       onSubmit={handleSubmit}
       className="flex flex-col sm:flex-row gap-3 w-full max-w-2xl mx-auto"
       role="search"
@@ -68,6 +71,7 @@ export function SearchBar({ onBuscar, isLoading }: SearchBarProps) {
           ref={inputRef}
           type="text"
           name="termino"
+          defaultValue={initialValue}
           placeholder="Nombre del medicamento o código EAN…"
           disabled={isLoading}
           autoComplete="off"

@@ -1,0 +1,90 @@
+name: ETL Scrapers Cron
+
+on:
+  schedule:
+    # 10:00 UTC = 07:00 AM hora de Chile (lunes a sábado)
+    - cron: '0 10 * * 1-6'
+    # 18:00 UTC = 15:00 PM hora de Chile (lunes a sábado)
+    - cron: '0 18 * * 1-6'
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: 'Proveedor a sincronizar'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - mediven
+          - global_pharma
+          - provefarma
+          - gava
+          - midn
+
+jobs:
+  run-etl:
+    name: Ejecutar Scrapers y Sincronizar Supabase
+    runs-on: ubuntu-latest
+    # Global Pharma solo: ~8 min de catálogo + ~6 min de búsqueda inversa EAN (GP_MAX_LOOKUPS=1000)
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Instalar dependencias Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r etl/requirements.txt
+
+      - name: Cache de navegadores Playwright
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('etl/requirements.txt') }}
+
+      - name: Instalar binarios de Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: playwright install --with-deps chromium
+
+      - name: Instalar dependencias del sistema de Chromium (si hay cache)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: playwright install-deps chromium
+
+      - name: Ejecutar Pipeline ETL
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          MEDIVEN_USER: ${{ secrets.MEDIVEN_USER }}
+          MEDIVEN_PASSWORD: ${{ secrets.MEDIVEN_PASSWORD }}
+          MEDIVEN_PROVEEDOR_ID: ${{ secrets.MEDIVEN_PROVEEDOR_ID || '1' }}
+          GLOBAL_FARMA_GMAIL: ${{ secrets.GLOBAL_FARMA_GMAIL }}
+          GLOBAL_FARMA_PASSWORD: ${{ secrets.GLOBAL_FARMA_PASSWORD }}
+          GLOBAL_PHARMA_PROVEEDOR_ID: ${{ secrets.GLOBAL_PHARMA_PROVEEDOR_ID || '2' }}
+          PROVEFARMA_USER: ${{ secrets.PROVEFARMA_USER }}
+          PROVEFARMA_PASSWORD: ${{ secrets.PROVEFARMA_PASSWORD }}
+          GAVA_USER: ${{ secrets.GAVA_USER }}
+          GAVA_PASSWORD: ${{ secrets.GAVA_PASSWORD }}
+          MIDN_USER: ${{ secrets.MIDN_USER }}
+          MIDN_PASSWORD: ${{ secrets.MIDN_PASSWORD }}
+        run: |
+          PROVIDER="${{ github.event.inputs.provider || 'all' }}"
+          echo "Ejecutando ETL para: $PROVIDER"
+          python -m etl.main --provider "$PROVIDER"
+
+      - name: Subir trazas de Playwright en caso de fallo
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-traces
+          path: |
+            trace_fallo*.zip
+            etl/trace_fallo*.zip
+          retention-days: 5

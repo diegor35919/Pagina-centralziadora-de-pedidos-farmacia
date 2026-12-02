@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS productos (
 -- 2. Entidades de Proveedores
 CREATE TABLE IF NOT EXISTS proveedores (
     id_proveedor SERIAL      PRIMARY KEY,
-    nombre       VARCHAR(100) NOT NULL,
+    nombre       VARCHAR(100) NOT NULL UNIQUE,
     url_portal   VARCHAR(255)
 );
 
@@ -26,12 +26,29 @@ CREATE TABLE IF NOT EXISTS producto_proveedor (
     UNIQUE(barcode, id_proveedor)
 );
 
+-- 4. Mapeo EAN -> código interno del proveedor (ver sql/migrations/002_proveedor_codigo_ean.sql)
+CREATE TABLE IF NOT EXISTS proveedor_codigo_ean (
+    id_proveedor     INT          NOT NULL REFERENCES proveedores(id_proveedor),
+    barcode          VARCHAR(50)  NOT NULL,
+    codigo_proveedor VARCHAR(50),
+    verificado_en    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (id_proveedor, barcode)
+);
+CREATE INDEX IF NOT EXISTS idx_pce_codigo ON proveedor_codigo_ean (id_proveedor, codigo_proveedor);
+ALTER TABLE proveedor_codigo_ean ENABLE ROW LEVEL SECURITY;
+
 -- ============================================================
--- Datos iniciales de ejemplo (proveedor Mediven)
+-- Datos iniciales de proveedores
 -- ============================================================
-INSERT INTO proveedores (nombre, url_portal)
-VALUES ('Mediven', 'https://b2b.mediven.cl')
-ON CONFLICT DO NOTHING;
+INSERT INTO proveedores (id_proveedor, nombre, url_portal) VALUES
+    (1, 'Mediven', 'https://b2b.mediven.cl'),
+    (2, 'Global Pharma', 'https://b2b.global-pharma.cl'),
+    (3, 'Provefarma', 'https://b2b.provefarma.cl'),
+    (4, 'Gava', 'https://gava.cl'),
+    (5, 'MIDN', 'https://midn.cl')
+ON CONFLICT (id_proveedor) DO UPDATE
+    SET nombre = EXCLUDED.nombre,
+        url_portal = EXCLUDED.url_portal;
 
 -- ============================================================
 -- Datos de ejemplo para pruebas (ejecutar solo en desarrollo)
