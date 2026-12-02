@@ -248,3 +248,58 @@ def save_ean_map(
         except Exception as e:  # noqa: BLE001
             print(f"[Database] ⚠️ Error guardando mapeo EAN [{i}:{i + len(chunk)}]: {e}")
     return saved
+
+
+def count_provider_prices(supabase: Client, provider_id: int) -> int:
+    """Cantidad de precios cargados para un proveedor."""
+    res = (
+        supabase.table("producto_proveedor")
+        .select("id", count="exact")
+        .eq("id_proveedor", provider_id)
+        .limit(1)
+        .execute()
+    )
+    return res.count or 0
+
+
+def purge_stale_prices(
+    supabase: Client,
+    provider_id: int,
+    synced_before_iso: str,
+    extracted_count: int,
+    previous_count: int,
+    min_ratio: float = 0.8,
+) -> int:
+    """
+    Borra los precios del proveedor que no se actualizaron en la corrida actual
+    (fecha_actualizacion < inicio de la sincronización): productos que el
+    proveedor dejó de ofrecer.
+
+    Protección: si la extracción trajo menos de `min_ratio` de los precios que
+    había antes de la corrida, se asume una descarga incompleta y no se borra nada.
+    """
+    if previous_count and extracted_count < min_ratio * previous_count:
+        print(
+            f"[Database] ⚠️ Limpieza omitida: se extrajeron {extracted_count} precios y había "
+            f"{previous_count} (< {int(min_ratio * 100)}%). Posible descarga incompleta."
+        )
+        return 0
+    stale = _fetch_all(
+        lambda: (
+            supabase.table("producto_proveedor")
+            .select("id")
+            .eq("id_proveedor", provider_id)
+            .lt("fecha_actualizacion", synced_before_iso)
+            .order("id")
+        )
+    )
+    ids = [r["id"] for r in stale]
+    for i in range(0, len(ids), 200):
+        supabase.table("producto_proveedor").delete().in_(
+            "id", ids[i : i + 200]
+        ).execute()
+    if ids:
+        print(
+            f"[Database] 🧹 {len(ids)} precios obsoletos eliminados (ya no están en el catálogo del proveedor)."
+        )
+    return len(ids)
