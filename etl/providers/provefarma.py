@@ -3,7 +3,7 @@ Provefarma B2B Scraper implementation.
 Extracts pharmaceutical products from https://b2b.provefarma.cl using direct Salesforce B2C REST API with requests.
 Implements the 5-step strategy:
 1. Login via Salesforce Apex execute endpoint and follow redirect to obtain session cookies (sid).
-2. Iterate categories (prioritizing Medicamentos).
+2. Iterate all categories (deduplicating products that appear in several).
 3. Query search/products per page to extract product IDs (batched up to 20 per call).
 4. Fetch product details from /products?ids=...
 5. Query pricing from /pricing/products?productIds=... and combine with FS_Price_Promotion__c and FS_Quantity_PSL_Extern__c.
@@ -281,22 +281,19 @@ class ProvefarmaScraper(BaseScraper):
         # 2. Categorías
         categories = self._get_categories(session)
 
-        # Filtrar o priorizar Medicamentos
-        med_cats = [
-            c
-            for c in categories
-            if "medicamento" in c["name"].lower()
-            or c["id"] == self.category_medicamentos
-        ]
-        if not med_cats:
-            med_cats = [
+        # Todas las categorías del menú (Medicamentos, Belleza, Bienestar, Mascotas,
+        # y temporales como Navidad/Liquidación, que repiten productos de las demás).
+        if not categories:
+            categories = [
                 {"name": "Medicamentos", "id": self.category_medicamentos, "url": ""}
             ]
 
         all_records: list[dict[str, Any]] = []
+        # Un producto puede estar en varias categorías: se consulta una sola vez.
+        seen_ids: set[str] = set()
 
         # 3. y 4. Recorrer páginas por categoría
-        for cat in med_cats:
+        for cat in categories:
             cat_id = cat["id"]
             cat_name = cat["name"]
             print(
@@ -328,7 +325,12 @@ class ProvefarmaScraper(BaseScraper):
                     if not products_list:
                         break
 
-                    product_ids = [p["id"] for p in products_list if p.get("id")]
+                    product_ids = [
+                        p["id"]
+                        for p in products_list
+                        if p.get("id") and p["id"] not in seen_ids
+                    ]
+                    seen_ids.update(product_ids)
                     chunk_records = self._fetch_product_details_and_prices(
                         session, product_ids
                     )
