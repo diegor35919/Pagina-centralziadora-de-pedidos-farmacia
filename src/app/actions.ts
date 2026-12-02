@@ -5,9 +5,10 @@
  * Incluye:
  * - buscarProductos: búsqueda agrupada por producto (llamada desde Client Components)
  * - obtenerEstadisticas: datos del catálogo (llamada desde Server Components)
- * - verificarStockEnVivo: stock y precio actuales de Provefarma para los resultados
+ * - verificarStockEnVivo: stock y precio actuales de Provefarma o Gava para los resultados
  */
 
+import { consultarGava, gavaConfigurado } from "@/lib/gava";
 import { consultarProvefarma, provefarmaConfigurado } from "@/lib/provefarma";
 import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
 import type {
@@ -180,24 +181,93 @@ export async function buscarProductos(
 }
 
 // ---------------------------------------------------------------------------
-// Stock en vivo de Provefarma
+// Stock en vivo (Provefarma y Gava)
 // ---------------------------------------------------------------------------
 
+/** Proveedores que se pueden consultar en vivo desde el servidor. */
+const PROVEEDORES_EN_VIVO = ["Provefarma", "Gava"] as const;
+type ProveedorEnVivo = (typeof PROVEEDORES_EN_VIVO)[number];
+
 const PROVEFARMA_ID = 3;
-const PROVEFARMA_NOMBRE = "Provefarma";
-/** Tiempo máximo de la consulta en vivo; pasado esto se muestran los datos del ETL. */
-const TOPE_EN_VIVO_MS = 4_000;
+/**
+ * Tiempo máximo de la consulta en vivo por proveedor; pasado esto se muestran
+ * los datos del ETL. Gava consulta producto por producto (~3 s con 60 productos).
+ */
+const TOPE_EN_VIVO_MS: Record<ProveedorEnVivo, number> = { Provefarma: 4_000, Gava: 6_000 };
+
+function conTope<T>(promesa: Promise<T>, proveedor: ProveedorEnVivo): Promise<T> {
+  const ms = TOPE_EN_VIVO_MS[proveedor];
+  let tope: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promesa,
+    new Promise<never>((_, rechazar) => {
+      tope = setTimeout(
+        () => rechazar(new Error(`sin respuesta de ${proveedor} en ${ms} ms`)),
+        ms
+      );
+    }),
+  ]).finally(() => clearTimeout(tope));
+}
+
+/** Provefarma: se consulta por ID Salesforce, que el ETL guarda en proveedor_codigo_ean. */
+async function stockProvefarma(
+  supabase: Extract<Awaited<ReturnType<typeof obtenerUsuarioAutorizado>>, { ok: true }>["supabase"],
+  barcodes: string[]
+): Promise<Record<string, StockEnVivo> | null> {
+  if (!provefarmaConfigurado()) {
+    console.warn("[Stock en vivo] Faltan PROVEFARMA_USER / PROVEFARMA_PASSWORD en el servidor.");
+    return null;
+  }
+  const { data: mapeo, error } = await supabase
+    .from("proveedor_codigo_ean")
+    .select("barcode, codigo_proveedor")
+    .eq("id_proveedor", PROVEFARMA_ID)
+    .in("barcode", barcodes)
+    .not("codigo_proveedor", "is", null);
+  if (error) {
+    console.error("[Stock en vivo] Error Supabase leyendo el mapeo de Provefarma:", error);
+    return null;
+  }
+  const barcodePorId = new Map<string, string>();
+  for (const fila of mapeo ?? []) {
+    if (fila.codigo_proveedor) barcodePorId.set(fila.codigo_proveedor, fila.barcode);
+  }
+  if (barcodePorId.size === 0) {
+    console.warn(`[Stock en vivo] Sin mapeo EAN -> ID Provefarma para ${barcodes.length} EAN.`);
+    return null;
+  }
+  const enVivo = await conTope(consultarProvefarma([...barcodePorId.keys()]), "Provefarma");
+  const porBarcode: Record<string, StockEnVivo> = {};
+  for (const [id, dato] of enVivo) {
+    const barcode = barcodePorId.get(id);
+    if (barcode) porBarcode[barcode] = { stock: dato.stock, precio: dato.precio };
+  }
+  return porBarcode;
+}
+
+/** Gava: se consulta directo por EAN en su API de Odoo. */
+async function stockGava(barcodes: string[]): Promise<Record<string, StockEnVivo> | null> {
+  if (!gavaConfigurado()) {
+    console.warn("[Stock en vivo] Faltan GAVA_USER / GAVA_PASSWORD en el servidor.");
+    return null;
+  }
+  return Object.fromEntries(await conTope(consultarGava(barcodes), "Gava"));
+}
 
 /**
- * Consulta en el portal de Provefarma el stock y precio actuales de los EAN
+ * Consulta en el portal del proveedor el stock y precio actuales de los EAN
  * indicados (los de una búsqueda). Si no se puede (sin credenciales, sin mapeo,
  * error o demora), devuelve null y la web muestra los datos del ETL sin avisos
  * al usuario: el motivo queda en los logs del servidor (Vercel → Logs, buscar
  * "Stock en vivo").
  */
 export async function verificarStockEnVivo(
+  proveedor: string,
   barcodes: string[]
 ): Promise<ActionResponse<ResultadoStockEnVivo | null>> {
+  if (!PROVEEDORES_EN_VIVO.includes(proveedor as ProveedorEnVivo)) {
+    return { success: true, data: null };
+  }
   const validos = Array.isArray(barcodes)
     ? [...new Set(barcodes.filter((b) => typeof b === "string" && /^[\w-]{1,50}$/.test(b)))].slice(
         0,
@@ -209,53 +279,19 @@ export async function verificarStockEnVivo(
     const auth = await obtenerUsuarioAutorizado();
     if (!auth.ok) return { success: false, error: auth.error };
     if (validos.length === 0) return { success: true, data: null };
-    if (!provefarmaConfigurado()) {
-      console.warn("[Stock en vivo] Faltan PROVEFARMA_USER / PROVEFARMA_PASSWORD en el servidor.");
-      return { success: true, data: null };
-    }
 
-    const { data: mapeo, error } = await auth.supabase
-      .from("proveedor_codigo_ean")
-      .select("barcode, codigo_proveedor")
-      .eq("id_proveedor", PROVEFARMA_ID)
-      .in("barcode", validos)
-      .not("codigo_proveedor", "is", null);
-    if (error) {
-      console.error("[Stock en vivo] Error Supabase leyendo el mapeo:", error);
-      return { success: true, data: null };
-    }
-
-    const barcodePorId = new Map<string, string>();
-    for (const fila of mapeo ?? []) {
-      if (fila.codigo_proveedor) barcodePorId.set(fila.codigo_proveedor, fila.barcode);
-    }
-    if (barcodePorId.size === 0) {
-      console.warn(`[Stock en vivo] Sin mapeo EAN -> ID Provefarma para ${validos.length} EAN.`);
-      return { success: true, data: null };
-    }
-
-    let tope: ReturnType<typeof setTimeout> | undefined;
-    const enVivo = await Promise.race([
-      consultarProvefarma([...barcodePorId.keys()]),
-      new Promise<never>((_, rechazar) => {
-        tope = setTimeout(
-          () => rechazar(new Error(`sin respuesta de Provefarma en ${TOPE_EN_VIVO_MS} ms`)),
-          TOPE_EN_VIVO_MS
-        );
-      }),
-    ]).finally(() => clearTimeout(tope));
-    const porBarcode: Record<string, StockEnVivo> = {};
-    for (const [id, dato] of enVivo) {
-      const barcode = barcodePorId.get(id);
-      if (barcode) porBarcode[barcode] = { stock: dato.stock, precio: dato.precio };
-    }
+    const porBarcode =
+      proveedor === "Gava"
+        ? await stockGava(validos)
+        : await stockProvefarma(auth.supabase, validos);
+    if (!porBarcode) return { success: true, data: null };
 
     return {
       success: true,
-      data: { proveedor: PROVEFARMA_NOMBRE, porBarcode, consultadoEn: new Date().toISOString() },
+      data: { proveedor, porBarcode, consultadoEn: new Date().toISOString() },
     };
   } catch (err) {
-    console.error("[Stock en vivo] Error consultando Provefarma:", err);
+    console.error(`[Stock en vivo] Error consultando ${proveedor}:`, err);
     return { success: true, data: null };
   }
 }

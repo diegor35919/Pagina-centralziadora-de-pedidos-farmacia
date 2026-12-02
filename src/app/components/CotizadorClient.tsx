@@ -12,13 +12,14 @@ import { ResultsTable } from "@/app/components/ResultsTable";
 import { LoadingSpinner } from "@/app/components/LoadingSpinner";
 import type { ResultadoBusqueda, ResultadoStockEnVivo } from "@/types";
 
-/** Proveedor cuyo stock se consulta en vivo al mostrar resultados. */
-const PROVEEDOR_EN_VIVO = "Provefarma";
+/** Proveedores cuyo stock se consulta en vivo al mostrar resultados. */
+const PROVEEDORES_EN_VIVO = ["Provefarma", "Gava"];
 
-interface ConsultaEnVivo {
-  /** Resultado de búsqueda al que corresponde (para descartar respuestas viejas). */
+interface ConsultasEnVivo {
+  /** Resultado de búsqueda al que corresponden (para descartar respuestas viejas). */
   para: ResultadoBusqueda;
-  data: ResultadoStockEnVivo | null;
+  /** Respuesta por proveedor; null = sin datos en vivo (se quedan los del ETL). */
+  porProveedor: Record<string, ResultadoStockEnVivo | null>;
 }
 
 /** Muestra los resultados y, en paralelo, verifica el stock en vivo. */
@@ -29,40 +30,51 @@ function ResultadosConStockEnVivo({
   resultado: ResultadoBusqueda;
   termino: string;
 }) {
-  const [consulta, setConsulta] = useState<ConsultaEnVivo | null>(null);
-  const barcodes = resultado.productos
-    .filter((p) => p.ofertas.some((o) => o.nombre_proveedor === PROVEEDOR_EN_VIVO))
-    .map((p) => p.barcode);
-  const hayQueVerificar = barcodes.length > 0;
-  const clave = barcodes.join(",");
+  const [consultas, setConsultas] = useState<ConsultasEnVivo | null>(null);
+
+  // EAN a verificar por proveedor (solo los productos que ese proveedor ofrece).
+  const pedidos = PROVEEDORES_EN_VIVO.map((proveedor) => ({
+    proveedor,
+    barcodes: resultado.productos
+      .filter((p) => p.ofertas.some((o) => o.nombre_proveedor === proveedor))
+      .map((p) => p.barcode),
+  })).filter((p) => p.barcodes.length > 0);
+  const clave = JSON.stringify(pedidos);
 
   useEffect(() => {
-    if (!clave) return;
     let cancelado = false;
-    verificarStockEnVivo(clave.split(","))
-      .then((res) => {
-        if (!cancelado) {
-          setConsulta({ para: resultado, data: res.data ?? null });
-        }
-      })
-      .catch(() => {
+    const guardar = (proveedor: string, data: ResultadoStockEnVivo | null) => {
+      if (cancelado) return;
+      setConsultas((prev) => ({
+        para: resultado,
+        porProveedor: { ...(prev?.para === resultado ? prev.porProveedor : {}), [proveedor]: data },
+      }));
+    };
+    // Cada proveedor por separado: su fila se actualiza apenas responde.
+    for (const { proveedor, barcodes } of JSON.parse(clave) as typeof pedidos) {
+      verificarStockEnVivo(proveedor, barcodes)
+        .then((res) => guardar(proveedor, res.data ?? null))
         // Si falla, se quedan los datos del ETL, sin avisos al usuario.
-        if (!cancelado) setConsulta({ para: resultado, data: null });
-      });
+        .catch(() => guardar(proveedor, null));
+    }
     return () => {
       cancelado = true;
     };
   }, [clave, resultado]);
 
-  const actual = consulta?.para === resultado ? consulta : null;
+  const respuestas = consultas?.para === resultado ? consultas.porProveedor : {};
+  const enVivo = Object.fromEntries(
+    Object.entries(respuestas).filter((e): e is [string, ResultadoStockEnVivo] => e[1] !== null)
+  );
+  const verificando = pedidos.map((p) => p.proveedor).filter((p) => !(p in respuestas));
 
   return (
     <ResultsTable
       productos={resultado.productos}
       truncado={resultado.truncado}
       terminoBuscado={termino}
-      enVivo={actual?.data}
-      verificando={hayQueVerificar && !actual ? PROVEEDOR_EN_VIVO : null}
+      enVivo={enVivo}
+      verificando={verificando}
     />
   );
 }
