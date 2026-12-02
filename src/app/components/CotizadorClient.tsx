@@ -5,12 +5,68 @@
  * Conecta SearchBar + LoadingSpinner + ResultsTable usando useTransition.
  */
 
-import { useState, useTransition } from "react";
-import { buscarProductos } from "@/app/actions";
+import { useEffect, useState, useTransition } from "react";
+import { buscarProductos, verificarStockEnVivo } from "@/app/actions";
 import { SearchBar } from "@/app/components/SearchBar";
 import { ResultsTable } from "@/app/components/ResultsTable";
 import { LoadingSpinner } from "@/app/components/LoadingSpinner";
-import type { ResultadoBusqueda } from "@/types";
+import type { ResultadoBusqueda, ResultadoStockEnVivo } from "@/types";
+
+/** Proveedor cuyo stock se consulta en vivo al mostrar resultados. */
+const PROVEEDOR_EN_VIVO = "Provefarma";
+
+interface ConsultaEnVivo {
+  /** Resultado de búsqueda al que corresponde (para descartar respuestas viejas). */
+  para: ResultadoBusqueda;
+  data: ResultadoStockEnVivo | null;
+  error: boolean;
+}
+
+/** Muestra los resultados y, en paralelo, verifica el stock en vivo. */
+function ResultadosConStockEnVivo({
+  resultado,
+  termino,
+}: {
+  resultado: ResultadoBusqueda;
+  termino: string;
+}) {
+  const [consulta, setConsulta] = useState<ConsultaEnVivo | null>(null);
+  const barcodes = resultado.productos
+    .filter((p) => p.ofertas.some((o) => o.nombre_proveedor === PROVEEDOR_EN_VIVO))
+    .map((p) => p.barcode);
+  const hayQueVerificar = barcodes.length > 0;
+  const clave = barcodes.join(",");
+
+  useEffect(() => {
+    if (!clave) return;
+    let cancelado = false;
+    verificarStockEnVivo(clave.split(","))
+      .then((res) => {
+        if (!cancelado) {
+          setConsulta({ para: resultado, data: res.data ?? null, error: !res.success });
+        }
+      })
+      .catch(() => {
+        if (!cancelado) setConsulta({ para: resultado, data: null, error: true });
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [clave, resultado]);
+
+  const actual = consulta?.para === resultado ? consulta : null;
+
+  return (
+    <ResultsTable
+      productos={resultado.productos}
+      truncado={resultado.truncado}
+      terminoBuscado={termino}
+      enVivo={actual?.data}
+      verificando={hayQueVerificar && !actual ? PROVEEDOR_EN_VIVO : null}
+      errorEnVivo={actual?.error ?? false}
+    />
+  );
+}
 
 type UIState =
   | { status: "idle" }
@@ -94,11 +150,7 @@ export function CotizadorClient({
       )}
 
       {state.status === "success" && !isPending && (
-        <ResultsTable
-          productos={state.resultado.productos}
-          truncado={state.resultado.truncado}
-          terminoBuscado={state.termino}
-        />
+        <ResultadosConStockEnVivo resultado={state.resultado} termino={state.termino} />
       )}
 
       {state.status === "idle" && (

@@ -17,5 +17,5 @@ CREATE TABLE IF NOT EXISTS proveedor_codigo_ean (
 CREATE INDEX IF NOT EXISTS idx_pce_codigo
     ON proveedor_codigo_ean (id_proveedor, codigo_proveedor);
 
--- Solo el ETL (service_role) accede a esta tabla; el frontend no la necesita.
+-- Solo el ETL (service_role) escribe en esta tabla (lectura web: ver 004).
 ALTER TABLE proveedor_codigo_ean ENABLE ROW LEVEL SECURITY;
