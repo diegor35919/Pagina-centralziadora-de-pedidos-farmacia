@@ -9,7 +9,7 @@ import { Suspense } from "react";
 import { StatsSection } from "@/app/components/StatsSection";
 import { CotizadorClient } from "@/app/components/CotizadorClient";
 import { buscarProductos } from "@/app/actions";
-import type { ResultadoCotizacion } from "@/types";
+import type { ResultadoBusqueda } from "@/types";
 
 // Placeholder mientras cargan las estadísticas
 function StatsLoading() {
@@ -32,7 +32,7 @@ async function CotizadorSearchSection({
   const rawTerm = searchParams?.termino;
   const termino = typeof rawTerm === "string" ? rawTerm.trim() : "";
 
-  let initialResults: ResultadoCotizacion[] | null = null;
+  let initialResults: ResultadoBusqueda | null = null;
   let initialError: string | null = null;
 
   if (termino && termino.length >= 2) {

@@ -1,4 +1,3 @@
-"use server";
 /**
  * Cliente Supabase para uso en Server Components y Server Actions.
  * Utiliza @supabase/ssr para manejar cookies automáticamente en Next.js App Router.
