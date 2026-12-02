@@ -7,7 +7,7 @@
  * - obtenerEstadisticas: datos del catálogo (llamada desde Server Components)
  */
 
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
 import type { ActionResponse, OfertaProveedor, ProductoCotizado, ResultadoBusqueda } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -47,7 +47,9 @@ export interface EstadisticasCatalogo {
 
 export async function obtenerEstadisticas(): Promise<ActionResponse<EstadisticasCatalogo>> {
   try {
-    const supabase = await createSupabaseServerClient();
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { supabase } = auth;
 
     const [{ count: totalProductos }, { count: totalProveedores }, { data: ultimaActualizacion }] =
       await Promise.all([
@@ -89,7 +91,9 @@ export async function buscarProductos(
   }
 
   try {
-    const supabase = await createSupabaseServerClient();
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { supabase } = auth;
 
     // 1. Productos que coinciden: por EAN exacto o por todas las palabras del nombre.
     let productosQuery = supabase.from("productos").select("barcode, nombre_comercial");
