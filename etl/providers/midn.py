@@ -1,12 +1,18 @@
 """
-MIDN Scraper implementation.
-Extracts pharmaceutical products from https://midn.cl.
+MIDN — Droguería Ñuñoa (www.midn.cl, Magento 2).
+
+DESACTIVADO: no intenta iniciar sesión.
+- La cuenta de empresa figura bloqueada ("comuníquese con su ejecutivo de ventas").
+- El login usa reCAPTCHA v3 y, tras un intento fallido, muestra un desafío
+  reCAPTCHA que no se debe automatizar.
+
+Cuando la droguería reactive la cuenta, lo ideal es pedir un catálogo exportable
+(Excel o API para clientes) en vez de automatizar el portal. Mientras tanto este
+scraper se omite siempre, para no arriesgar bloqueos por intentos de login.
 """
 
 import os
 from typing import Any
-
-from playwright.async_api import BrowserContext, Page, async_playwright
 
 try:
     from core.base_scraper import BaseScraper
@@ -15,83 +21,21 @@ except (ImportError, ValueError):
 
 
 class MidnScraper(BaseScraper):
-    """Extractor para el portal de MIDN (id_proveedor = 5)."""
+    """MIDN (id_proveedor = 5): pendiente, se omite sin intentar login."""
 
     def __init__(self):
         super().__init__(
             provider_id=int(os.getenv("MIDN_PROVEEDOR_ID", "5")),
             provider_name="MIDN",
-            portal_url="https://midn.cl",
-            barcode_prefix="MIDN",
+            portal_url="https://www.midn.cl",
+            barcode_prefix="",
         )
-        self.user = os.getenv("MIDN_USER", "").strip()
-        self.password = os.getenv("MIDN_PASSWORD", "").strip()
-        self.login_url = f"{self.portal_url}/login"
-        self.headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            ),
-        }
+        # Sin credenciales a propósito: main.py lo marca como OMITIDO.
+        self.user = ""
+        self.password = ""
 
     async def extract(self) -> list[dict[str, Any]]:
-        """
-        Flujo de extracción automatizado para MIDN.
-        """
-        if not self.user or not self.password:
-            print(
-                f"[{self.provider_name}] ℹ️ Credenciales (MIDN_USER / MIDN_PASSWORD) no configuradas en .env. Omitiendo."
-            )
-            return []
-
         print(
-            f"[{self.provider_name}] 🌐 Iniciando extracción asistida por Playwright..."
+            f"[{self.provider_name}] ℹ️ Desactivado (cuenta bloqueada y reCAPTCHA). Omitiendo."
         )
-        trace_path = "trace_fallo_midn.zip"
-
-        try:
-            async with async_playwright() as playwright:
-                browser = await playwright.chromium.launch(headless=True)
-                context: BrowserContext = await browser.new_context(
-                    user_agent=self.headers["User-Agent"],
-                    viewport={"width": 1280, "height": 800},
-                )
-
-                await context.tracing.start(
-                    screenshots=True, snapshots=True, sources=True
-                )
-                page: Page = await context.new_page()
-
-                print(f"[{self.provider_name}] Navegando a {self.login_url}...")
-                await page.goto(
-                    self.login_url, wait_until="domcontentloaded", timeout=30_000
-                )
-
-                # Detección y llenado de credenciales
-                user_input = page.locator(
-                    'input[type="email"], input[name="email"], input[name="username"]'
-                ).first
-                pass_input = page.locator('input[type="password"]').first
-
-                if await user_input.is_visible(
-                    timeout=5_000
-                ) and await pass_input.is_visible(timeout=5_000):
-                    await user_input.fill(self.user)
-                    await pass_input.fill(self.password)
-                    submit_btn = page.locator(
-                        'button[type="submit"], input[type="submit"]'
-                    ).first
-                    if await submit_btn.is_visible():
-                        await submit_btn.click()
-                        await page.wait_for_timeout(3_000)
-
-                # TODO: Mapear selectores específicos de MIDN una vez inspeccionado el catálogo autenticado
-                results: list[dict[str, Any]] = []
-
-                await context.tracing.stop(path=trace_path)
-                await browser.close()
-                return results
-
-        except Exception as e:  # noqa: BLE001
-            print(f"[{self.provider_name}] ⚠️ Error en Playwright: {e}")
-            return []
+        return []
