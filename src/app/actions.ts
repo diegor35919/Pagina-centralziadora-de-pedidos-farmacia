@@ -185,11 +185,15 @@ export async function buscarProductos(
 
 const PROVEFARMA_ID = 3;
 const PROVEFARMA_NOMBRE = "Provefarma";
+/** Tiempo máximo de la consulta en vivo; pasado esto se muestran los datos del ETL. */
+const TOPE_EN_VIVO_MS = 4_000;
 
 /**
  * Consulta en el portal de Provefarma el stock y precio actuales de los EAN
- * indicados (los de una búsqueda). Devuelve null en `data` si la consulta en
- * vivo no está configurada; la web sigue mostrando los datos del ETL.
+ * indicados (los de una búsqueda). Si no se puede (sin credenciales, sin mapeo,
+ * error o demora), devuelve null y la web muestra los datos del ETL sin avisos
+ * al usuario: el motivo queda en los logs del servidor (Vercel → Logs, buscar
+ * "Stock en vivo").
  */
 export async function verificarStockEnVivo(
   barcodes: string[]
@@ -204,7 +208,11 @@ export async function verificarStockEnVivo(
   try {
     const auth = await obtenerUsuarioAutorizado();
     if (!auth.ok) return { success: false, error: auth.error };
-    if (!provefarmaConfigurado() || validos.length === 0) return { success: true, data: null };
+    if (validos.length === 0) return { success: true, data: null };
+    if (!provefarmaConfigurado()) {
+      console.warn("[Stock en vivo] Faltan PROVEFARMA_USER / PROVEFARMA_PASSWORD en el servidor.");
+      return { success: true, data: null };
+    }
 
     const { data: mapeo, error } = await auth.supabase
       .from("proveedor_codigo_ean")
@@ -213,16 +221,29 @@ export async function verificarStockEnVivo(
       .in("barcode", validos)
       .not("codigo_proveedor", "is", null);
     if (error) {
-      console.error("[Action] Error Supabase (mapeo Provefarma):", error);
-      return { success: false, error: "No se pudo verificar el stock en vivo." };
+      console.error("[Stock en vivo] Error Supabase leyendo el mapeo:", error);
+      return { success: true, data: null };
     }
 
     const barcodePorId = new Map<string, string>();
     for (const fila of mapeo ?? []) {
       if (fila.codigo_proveedor) barcodePorId.set(fila.codigo_proveedor, fila.barcode);
     }
+    if (barcodePorId.size === 0) {
+      console.warn(`[Stock en vivo] Sin mapeo EAN -> ID Provefarma para ${validos.length} EAN.`);
+      return { success: true, data: null };
+    }
 
-    const enVivo = await consultarProvefarma([...barcodePorId.keys()]);
+    let tope: ReturnType<typeof setTimeout> | undefined;
+    const enVivo = await Promise.race([
+      consultarProvefarma([...barcodePorId.keys()]),
+      new Promise<never>((_, rechazar) => {
+        tope = setTimeout(
+          () => rechazar(new Error(`sin respuesta de Provefarma en ${TOPE_EN_VIVO_MS} ms`)),
+          TOPE_EN_VIVO_MS
+        );
+      }),
+    ]).finally(() => clearTimeout(tope));
     const porBarcode: Record<string, StockEnVivo> = {};
     for (const [id, dato] of enVivo) {
       const barcode = barcodePorId.get(id);
@@ -234,7 +255,7 @@ export async function verificarStockEnVivo(
       data: { proveedor: PROVEFARMA_NOMBRE, porBarcode, consultadoEn: new Date().toISOString() },
     };
   } catch (err) {
-    console.error("[Action] Error en stock en vivo:", err);
-    return { success: false, error: "No se pudo verificar el stock en vivo." };
+    console.error("[Stock en vivo] Error consultando Provefarma:", err);
+    return { success: true, data: null };
   }
 }

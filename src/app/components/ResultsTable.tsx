@@ -21,8 +21,6 @@ interface ResultsTableProps {
   enVivo?: ResultadoStockEnVivo | null;
   /** Nombre del proveedor que se está verificando en vivo, si hay una consulta en curso. */
   verificando?: string | null;
-  /** true si la consulta en vivo falló (se muestran datos del ETL). */
-  errorEnVivo?: boolean;
 }
 
 interface OfertaMostrada extends OfertaProveedor {
@@ -234,7 +232,6 @@ export function ResultsTable({
   terminoBuscado,
   enVivo,
   verificando,
-  errorEnVivo,
 }: ResultsTableProps) {
   if (productos.length === 0) {
     return (
@@ -279,12 +276,6 @@ export function ResultsTable({
           <p className="mt-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             Hay más coincidencias de las que se muestran. Agrega más palabras (por ejemplo la dosis o
             el formato) para acotar la búsqueda.
-          </p>
-        )}
-        {errorEnVivo && (
-          <p className="mt-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            No se pudo consultar el stock en vivo. Se muestran los datos de la última
-            actualización automática.
           </p>
         )}
       </div>

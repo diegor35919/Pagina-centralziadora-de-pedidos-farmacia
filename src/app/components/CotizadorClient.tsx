@@ -19,7 +19,6 @@ interface ConsultaEnVivo {
   /** Resultado de búsqueda al que corresponde (para descartar respuestas viejas). */
   para: ResultadoBusqueda;
   data: ResultadoStockEnVivo | null;
-  error: boolean;
 }
 
 /** Muestra los resultados y, en paralelo, verifica el stock en vivo. */
@@ -43,11 +42,12 @@ function ResultadosConStockEnVivo({
     verificarStockEnVivo(clave.split(","))
       .then((res) => {
         if (!cancelado) {
-          setConsulta({ para: resultado, data: res.data ?? null, error: !res.success });
+          setConsulta({ para: resultado, data: res.data ?? null });
         }
       })
       .catch(() => {
-        if (!cancelado) setConsulta({ para: resultado, data: null, error: true });
+        // Si falla, se quedan los datos del ETL, sin avisos al usuario.
+        if (!cancelado) setConsulta({ para: resultado, data: null });
       });
     return () => {
       cancelado = true;
@@ -63,7 +63,6 @@ function ResultadosConStockEnVivo({
       terminoBuscado={termino}
       enVivo={actual?.data}
       verificando={hayQueVerificar && !actual ? PROVEEDOR_EN_VIVO : null}
-      errorEnVivo={actual?.error ?? false}
     />
   );
 }
