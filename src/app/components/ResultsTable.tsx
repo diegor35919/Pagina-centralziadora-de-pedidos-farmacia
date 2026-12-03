@@ -10,6 +10,7 @@
  * van al final y no compiten por "Mejor precio".
  */
 
+import { useState } from "react";
 import { AgregarAlPedido } from "@/app/components/AgregarAlPedido";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
 import {
@@ -58,8 +59,16 @@ function ProductoCard({
   enVivo?: Record<string, ResultadoStockEnVivo>;
   verificando?: string[];
 }) {
+  const [elegido, setElegido] = useState<number | null>(null);
   const ofertas = prepararOfertas(producto, enVivo);
   const disponibles = ofertas.filter((o) => o.stock > 0);
+  const automatica = disponibles[0] ?? null;
+  const elegida = ofertas.find((o) => o.id_proveedor === elegido) ?? null;
+  const seleccion = elegida ?? automatica;
+
+  function elegir(id: number) {
+    setElegido(id === automatica?.id_proveedor ? null : id);
+  }
   const comparable = ofertas.length > 1;
   const mejor = (disponibles[0] ?? ofertas[0]).precio_final;
   const peor = disponibles.length > 1 ? disponibles[disponibles.length - 1].precio_final : mejor;
@@ -98,11 +107,16 @@ function ProductoCard({
               Solo un proveedor
             </span>
           )}
-          <AgregarAlPedido barcode={producto.barcode} ofertas={ofertas} />
+          <AgregarAlPedido
+            barcode={producto.barcode}
+            seleccion={seleccion}
+            elegidaAMano={elegida !== null}
+            onAgregado={() => setElegido(null)}
+          />
         </div>
       </header>
 
-      <ul className="divide-y divide-slate-100">
+      <ul role="radiogroup" aria-label="Proveedor para el pedido" className="divide-y divide-slate-100">
         {ofertas.map((oferta, idx) => {
           const sinStock = oferta.stock <= 0;
           const esMejor = idx === 0 && comparable && !sinStock;
@@ -114,15 +128,39 @@ function ProductoCard({
             : formatStock(oferta);
           const viejo =
             !oferta.enVivo && horasDesde(oferta.fecha_actualizacion) > HORAS_DESACTUALIZADO;
+          const seleccionada = seleccion?.id_proveedor === oferta.id_proveedor;
 
           return (
             <li
               key={oferta.nombre_proveedor}
-              className={`grid grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_8rem_7rem_8rem] items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm ${
-                esMejor ? "bg-emerald-50" : ""
-              } ${sinStock && !enVerificacion ? "opacity-60" : ""}`}
+              role="radio"
+              aria-checked={seleccionada}
+              tabIndex={0}
+              title={seleccionada ? "Proveedor seleccionado para el pedido" : "Elegir este proveedor para el pedido"}
+              onClick={() => elegir(oferta.id_proveedor)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  elegir(oferta.id_proveedor);
+                }
+              }}
+              className={`grid grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_8rem_7rem_8rem] items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400 ${
+                seleccionada
+                  ? "bg-emerald-50 ring-2 ring-inset ring-emerald-500"
+                  : esMejor
+                    ? "bg-emerald-50/50 hover:bg-emerald-100"
+                    : "hover:bg-slate-100"
+              } ${sinStock && !enVerificacion && !seleccionada ? "opacity-60 hover:opacity-100" : ""}`}
             >
               <div className="min-w-0 flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                    seleccionada ? "border-emerald-600" : "border-slate-300"
+                  }`}
+                >
+                  {seleccionada && <span className="h-2 w-2 rounded-full bg-emerald-600" />}
+                </span>
                 {esMejor && (
                   <span className="shrink-0 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
                     Mejor precio
@@ -133,6 +171,7 @@ function ProductoCard({
                     href={oferta.url_portal}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
                     className="truncate font-medium text-blue-700 hover:underline"
                   >
                     {oferta.nombre_proveedor}
