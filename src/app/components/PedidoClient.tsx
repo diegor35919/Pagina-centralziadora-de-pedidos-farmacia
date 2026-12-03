@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { verificarStockEnVivo } from "@/app/actions";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
+import { PegarLista } from "@/app/components/PegarLista";
 import { avisarCambioPedido } from "@/app/components/ContadorPedido";
 import {
   cambiarCantidad,
@@ -623,11 +624,13 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
         <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
       )}
 
+      <PegarLista onAgregado={() => void recargar()} />
+
       {pedido.items.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center text-slate-500">
           <p className="text-base font-medium">El pedido está vacío</p>
           <p className="max-w-sm text-sm">
-            Busca un producto y presiona «+ Agregar» con la cantidad que necesitas.
+            Busca un producto y presiona «+ Agregar», o pega una lista desde Excel con el botón de arriba.
           </p>
           <Link href="/" className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
             Buscar productos

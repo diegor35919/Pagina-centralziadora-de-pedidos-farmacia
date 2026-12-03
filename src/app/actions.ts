@@ -8,6 +8,7 @@
  * - verificarStockEnVivo: stock y precio actuales de Provefarma o Gava para los resultados
  */
 
+import { encontrarProductos, type ProductoEncontrado } from "@/lib/busqueda";
 import { consultarGava, gavaConfigurado } from "@/lib/gava";
 import { consultarProvefarma, provefarmaConfigurado } from "@/lib/provefarma";
 import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
@@ -35,17 +36,6 @@ interface RawOfertaRow {
 
 /** Máximo de productos distintos por búsqueda (cada uno trae todas sus ofertas). */
 const MAX_PRODUCTOS = 60;
-/** Máximo de palabras consideradas en una búsqueda por nombre. */
-const MAX_PALABRAS = 5;
-
-/**
- * Escapa los comodines de LIKE (% y _) y la barra invertida para que el texto
- * del usuario se busque literalmente.
- */
-function escaparLike(texto: string): string {
-  return texto.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
-
 // ---------------------------------------------------------------------------
 // Estadísticas del catálogo
 // ---------------------------------------------------------------------------
@@ -106,25 +96,16 @@ export async function buscarProductos(
     if (!auth.ok) return { success: false, error: auth.error };
     const { supabase } = auth;
 
-    // 1. Productos que coinciden: por EAN exacto o por todas las palabras del nombre.
-    let productosQuery = supabase.from("productos").select("barcode, nombre_comercial");
-    if (/^\d{8,14}$/.test(terminoLimpio)) {
-      productosQuery = productosQuery.eq("barcode", terminoLimpio);
-    } else {
-      for (const palabra of terminoLimpio.split(" ").slice(0, MAX_PALABRAS)) {
-        productosQuery = productosQuery.ilike("nombre_comercial", `%${escaparLike(palabra)}%`);
-      }
-    }
-    const { data: productos, error: errorProductos } = await productosQuery
-      .order("nombre_comercial")
-      .limit(MAX_PRODUCTOS + 1);
-
-    if (errorProductos) {
+    let productos: ProductoEncontrado[];
+    let aproximado: boolean;
+    try {
+      ({ productos, aproximado } = await encontrarProductos(supabase, terminoLimpio, MAX_PRODUCTOS + 1));
+    } catch (errorProductos) {
       console.error("[Action] Error Supabase (productos):", errorProductos);
       return { success: false, error: "Error al consultar la base de datos." };
     }
-    if (!productos || productos.length === 0) {
-      return { success: true, data: { productos: [], truncado: false } };
+    if (productos.length === 0) {
+      return { success: true, data: { productos: [], truncado: false, aproximado: false } };
     }
 
     const truncado = productos.length > MAX_PRODUCTOS;
@@ -175,7 +156,7 @@ export async function buscarProductos(
           a.nombre_comercial.localeCompare(b.nombre_comercial, "es")
       );
 
-    return { success: true, data: { productos: resultado, truncado } };
+    return { success: true, data: { productos: resultado, truncado, aproximado } };
   } catch (err) {
     console.error("[Action] Error inesperado:", err);
     return { success: false, error: "Ocurrió un error inesperado. Por favor intenta nuevamente." };

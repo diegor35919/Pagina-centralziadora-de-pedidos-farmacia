@@ -27,6 +27,7 @@ import type { OfertaProveedor, ProductoCotizado, ResultadoStockEnVivo } from "@/
 interface ResultsTableProps {
   productos: ProductoCotizado[];
   truncado: boolean;
+  aproximado?: boolean;
   terminoBuscado: string;
   /** Stock y precio consultados en vivo, por nombre de proveedor. */
   enVivo?: Record<string, ResultadoStockEnVivo>;
@@ -225,6 +226,7 @@ function ProductoCard({
 export function ResultsTable({
   productos,
   truncado,
+  aproximado = false,
   terminoBuscado,
   enVivo,
   verificando,
@@ -268,6 +270,12 @@ export function ResultsTable({
           {productos.length} producto{productos.length !== 1 ? "s" : ""}
           {comparables > 0 && ` · ${comparables} con más de un proveedor`}
         </p>
+        {aproximado && (
+          <p className="mt-2 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+            No hay coincidencias exactas para &quot;{terminoBuscado}&quot;. Estos son los productos con nombre más
+            parecido.
+          </p>
+        )}
         {truncado && (
           <p className="mt-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             Hay más coincidencias de las que se muestran. Agrega más palabras (por ejemplo la dosis o

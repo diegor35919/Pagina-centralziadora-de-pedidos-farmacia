@@ -72,6 +72,7 @@ function ResultadosConStockEnVivo({
     <ResultsTable
       productos={resultado.productos}
       truncado={resultado.truncado}
+      aproximado={resultado.aproximado ?? false}
       terminoBuscado={termino}
       enVivo={enVivo}
       verificando={verificando}
