@@ -10,8 +10,17 @@
  * van al final y no compiten por "Mejor precio".
  */
 
+import { AgregarAlPedido } from "@/app/components/AgregarAlPedido";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
-import { parseFechaUTC } from "@/lib/fechas";
+import {
+  HORAS_DESACTUALIZADO,
+  formatFechaCompleta,
+  formatHace,
+  formatPrecio,
+  formatStock,
+  horasDesde,
+} from "@/lib/formato";
+import { aplicarEnVivo, type ConEnVivo } from "@/lib/ofertas";
 import type { OfertaProveedor, ProductoCotizado, ResultadoStockEnVivo } from "@/types";
 
 interface ResultsTableProps {
@@ -24,80 +33,16 @@ interface ResultsTableProps {
   verificando?: string[];
 }
 
-interface OfertaMostrada extends OfertaProveedor {
-  enVivo: boolean;
-}
+type OfertaMostrada = ConEnVivo<OfertaProveedor>;
 
 /** Aplica el stock en vivo y ordena: primero con stock (por precio), luego sin stock. */
 function prepararOfertas(
   producto: ProductoCotizado,
   enVivo: Record<string, ResultadoStockEnVivo> | undefined
 ): OfertaMostrada[] {
-  return producto.ofertas
-    .map((oferta) => {
-      const consulta = enVivo?.[oferta.nombre_proveedor];
-      const vivo = consulta?.porBarcode[producto.barcode];
-      return vivo && consulta
-        ? {
-            ...oferta,
-            stock: vivo.stock,
-            precio_final: vivo.precio ?? oferta.precio_final,
-            fecha_actualizacion: consulta.consultadoEn,
-            enVivo: true,
-          }
-        : { ...oferta, enVivo: false };
-    })
-    .sort(
-      (a, b) =>
-        Number(b.stock > 0) - Number(a.stock > 0) || a.precio_final - b.precio_final
-    );
-}
-
-/** Más de esto sin actualizar = el precio puede estar desactualizado. */
-const HORAS_DESACTUALIZADO = 24;
-
-// ---------------------------------------------------------------------------
-// Helpers de formato
-// ---------------------------------------------------------------------------
-
-const formatoCLP = new Intl.NumberFormat("es-CL", {
-  style: "currency",
-  currency: "CLP",
-  maximumFractionDigits: 0,
-});
-
-function formatPrecio(precio: number): string {
-  return formatoCLP.format(precio);
-}
-
-function horasDesde(iso: string): number {
-  return (Date.now() - parseFechaUTC(iso).getTime()) / 3_600_000;
-}
-
-function formatHace(iso: string): string {
-  const horas = horasDesde(iso);
-  if (Number.isNaN(horas)) return "—";
-  if (horas < 1) return `hace ${Math.max(1, Math.round(horas * 60))} min`;
-  if (horas < 48) return `hace ${Math.round(horas)} h`;
-  return `hace ${Math.round(horas / 24)} días`;
-}
-
-function formatFechaCompleta(iso: string): string {
-  return new Intl.DateTimeFormat("es-CL", {
-    dateStyle: "short",
-    timeStyle: "short",
-    timeZone: "America/Santiago",
-  }).format(parseFechaUTC(iso));
-}
-
-function formatStock(oferta: OfertaProveedor): { label: string; color: string } {
-  // Mediven no informa stock: el ETL guarda 100 para todo lo que está en su inventario.
-  if (oferta.nombre_proveedor === "Mediven") {
-    return { label: "Disponible", color: "text-emerald-700" };
-  }
-  if (oferta.stock <= 0) return { label: "Sin stock", color: "text-red-600" };
-  if (oferta.stock < 10) return { label: `${oferta.stock} (bajo)`, color: "text-amber-700" };
-  return { label: oferta.stock.toLocaleString("es-CL"), color: "text-emerald-700" };
+  return aplicarEnVivo(producto.barcode, producto.ofertas, enVivo).sort(
+    (a, b) => Number(b.stock > 0) - Number(a.stock > 0) || a.precio_final - b.precio_final
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -142,16 +87,19 @@ function ProductoCard({
             </span>
           </p>
         </div>
-        {comparable && ahorro > 0 && (
-          <span className="self-start shrink-0 inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-800">
-            Ahorras {formatPrecio(ahorro)} ({Math.round((ahorro / peor) * 100)}%)
-          </span>
-        )}
-        {!comparable && (
-          <span className="self-start shrink-0 inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-            Solo un proveedor
-          </span>
-        )}
+        <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
+          {comparable && ahorro > 0 && (
+            <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-800">
+              Ahorras {formatPrecio(ahorro)} ({Math.round((ahorro / peor) * 100)}%)
+            </span>
+          )}
+          {!comparable && (
+            <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+              Solo un proveedor
+            </span>
+          )}
+          <AgregarAlPedido barcode={producto.barcode} precio={disponibles[0]?.precio_final ?? null} />
+        </div>
       </header>
 
       <ul className="divide-y divide-slate-100">

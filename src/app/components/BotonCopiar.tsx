@@ -6,7 +6,15 @@
 
 import { useState } from "react";
 
-export function BotonCopiar({ texto, etiqueta }: { texto: string; etiqueta: string }) {
+export function BotonCopiar({
+  texto,
+  etiqueta,
+  rotulo,
+}: {
+  texto: string;
+  etiqueta: string;
+  rotulo?: string;
+}) {
   const [copiado, setCopiado] = useState(false);
 
   async function copiar() {
@@ -33,10 +41,12 @@ export function BotonCopiar({ texto, etiqueta }: { texto: string; etiqueta: stri
       onClick={copiar}
       title={copiado ? "¡Copiado!" : `Copiar ${etiqueta}`}
       aria-label={copiado ? "Copiado" : `Copiar ${etiqueta}`}
-      className={`inline-flex shrink-0 items-center justify-center rounded-md p-1 transition-colors ${
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md transition-colors ${
+        rotulo ? "border border-slate-300 px-2.5 py-1 text-xs font-semibold" : "p-1"
+      } ${
         copiado
           ? "text-emerald-600"
-          : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          : `${rotulo ? "text-slate-600" : "text-slate-400"} hover:text-slate-700 hover:bg-slate-100`
       }`}
     >
       {copiado ? (
@@ -49,6 +59,7 @@ export function BotonCopiar({ texto, etiqueta }: { texto: string; etiqueta: stri
           <path strokeLinecap="round" strokeLinejoin="round" d="M5 15V5a2 2 0 012-2h10" />
         </svg>
       )}
+      {rotulo && <span>{copiado ? "¡Copiado!" : rotulo}</span>}
     </button>
   );
 }
