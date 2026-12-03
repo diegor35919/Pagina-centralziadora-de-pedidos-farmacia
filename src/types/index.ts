@@ -64,6 +64,7 @@ export interface ResultadoBusqueda {
   productos: ProductoCotizado[];
   /** true si había más coincidencias que el máximo mostrado. */
   truncado: boolean;
+  aproximado?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -99,6 +100,23 @@ export interface ItemPedido {
 export interface PedidoBorrador {
   id: number | null;
   items: ItemPedido[];
+}
+
+export interface ProductoResuelto {
+  barcode: string;
+  nombre_comercial: string;
+  mejor_precio: number | null;
+  mejor_proveedor: string | null;
+}
+
+export type ResolucionLinea =
+  | { estado: "encontrado"; producto: ProductoResuelto }
+  | { estado: "ambiguo"; opciones: ProductoResuelto[] }
+  | { estado: "no_encontrado" };
+
+export interface ResultadoAgregarVarios {
+  agregados: number;
+  omitidos: { barcode: string; motivo: "no_existe" | "limite" | "error" }[];
 }
 
 export interface LineaPedidoCerrado {

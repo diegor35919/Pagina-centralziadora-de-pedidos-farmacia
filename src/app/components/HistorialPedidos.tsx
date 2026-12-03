@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
+import { avisarCambioPedido } from "@/app/components/ContadorPedido";
+import { listarPedidos, repetirPedido } from "@/app/pedido-actions";
 import {
   descargarPedidoExcel,
   nombreArchivo,
@@ -39,6 +41,8 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
   const [abierto, setAbierto] = useState(false);
   const [exportando, setExportando] = useState(false);
   const [error, setError] = useState(false);
+  const [repeticion, setRepeticion] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [repitiendo, startTransition] = useTransition();
   const grupos = agrupar(pedido);
   const totalPedido = grupos.reduce((s, g) => s + total(g), 0);
   const fecha = parseFechaUTC(pedido.cerrado_en);
@@ -55,6 +59,30 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
     } finally {
       setExportando(false);
     }
+  }
+
+  function repetir() {
+    setRepeticion(null);
+    startTransition(async () => {
+      const res = await repetirPedido(pedido.id).catch(() => null);
+      if (!res?.success || !res.data) {
+        setRepeticion({ ok: false, texto: res?.error ?? "No se pudo repetir el pedido. Intenta nuevamente." });
+        return;
+      }
+      const { agregados, omitidos } = res.data;
+      const noExisten = omitidos.filter((o) => o.motivo === "no_existe").length;
+      const limite = omitidos.filter((o) => o.motivo === "limite").length;
+      const fallidos = omitidos.length - noExisten - limite;
+      setRepeticion({
+        ok: true,
+        texto:
+          `Se agregaron ${agregados} producto${agregados !== 1 ? "s" : ""} al pedido actual con los precios de hoy.` +
+          (noExisten ? ` ${noExisten} ya no están en el catálogo.` : "") +
+          (limite ? ` ${limite} no cupieron: el pedido llegó al máximo de productos.` : "") +
+          (fallidos ? ` ${fallidos} no se pudieron agregar.` : ""),
+      });
+      avisarCambioPedido();
+    });
   }
 
   return (
@@ -76,6 +104,15 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
           <span className="text-lg font-extrabold text-slate-900">{formatPrecio(totalPedido)}</span>
           <button
             type="button"
+            onClick={repetir}
+            disabled={repitiendo}
+            title="Agrega estos productos y cantidades al pedido actual"
+            className="rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+          >
+            {repitiendo ? "Agregando…" : "Repetir"}
+          </button>
+          <button
+            type="button"
             onClick={exportar}
             disabled={exportando}
             className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
@@ -84,6 +121,20 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
           </button>
         </div>
       </header>
+      {repeticion && (
+        <p
+          className={`flex flex-wrap items-center gap-x-3 border-t px-4 py-2 text-xs ${
+            repeticion.ok ? "border-emerald-100 bg-emerald-50 text-emerald-800" : "border-red-100 bg-red-50 text-red-700"
+          }`}
+        >
+          {repeticion.texto}
+          {repeticion.ok && (
+            <Link href="/pedido" className="font-semibold underline">
+              Ir al pedido →
+            </Link>
+          )}
+        </p>
+      )}
       {error && (
         <p className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs text-red-700">
           No se pudo generar el Excel. Intenta nuevamente.
@@ -120,7 +171,21 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
   );
 }
 
-export function HistorialPedidos({ pedidos }: { pedidos: PedidoCerrado[] }) {
+export function HistorialPedidos({ pedidos: iniciales }: { pedidos: PedidoCerrado[] }) {
+  const [pedidos, setPedidos] = useState(iniciales);
+
+  useEffect(() => {
+    let activo = true;
+    listarPedidos()
+      .then((res) => {
+        if (activo && res.success && res.data) setPedidos(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      activo = false;
+    };
+  }, []);
+
   if (pedidos.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center text-slate-500">

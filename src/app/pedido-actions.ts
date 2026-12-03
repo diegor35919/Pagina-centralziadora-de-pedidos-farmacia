@@ -1,5 +1,8 @@
 "use server";
 
+import { encontrarProductos, esEan } from "@/lib/busqueda";
+import { stockConocido } from "@/lib/formato";
+import { MAX_LINEAS_LISTA, sumarPorBarcode } from "@/lib/lista";
 import { CANTIDAD_MAXIMA, MAX_ITEMS_PEDIDO } from "@/lib/pedido";
 import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
 import type {
@@ -9,6 +12,9 @@ import type {
   OfertaPedido,
   PedidoBorrador,
   PedidoCerrado,
+  ProductoResuelto,
+  ResolucionLinea,
+  ResultadoAgregarVarios,
 } from "@/types";
 
 type Supabase = Extract<Awaited<ReturnType<typeof obtenerUsuarioAutorizado>>, { ok: true }>["supabase"];
@@ -354,5 +360,224 @@ export async function listarPedidos(): Promise<ActionResponse<PedidoCerrado[]>> 
   } catch (err) {
     console.error("[Pedido] Error leyendo el historial:", err);
     return { success: false, error: "No se pudo cargar el historial de pedidos." };
+  }
+}
+
+const OPCIONES_AMBIGUAS = 5;
+const EN_PARALELO = 5;
+
+async function enParalelo<T, R>(lista: T[], tarea: (x: T) => Promise<R>): Promise<R[]> {
+  const resultados: R[] = new Array(lista.length);
+  let siguiente = 0;
+  const trabajador = async () => {
+    while (siguiente < lista.length) {
+      const i = siguiente++;
+      resultados[i] = await tarea(lista[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(EN_PARALELO, lista.length) }, trabajador));
+  return resultados;
+}
+
+async function mejoresPrecios(
+  supabase: Supabase,
+  barcodes: string[]
+): Promise<Map<string, { precio: number; proveedor: string }>> {
+  const mejores = new Map<string, { precio: number; proveedor: string }>();
+  if (barcodes.length === 0) return mejores;
+  const { data, error } = await supabase
+    .from("producto_proveedor")
+    .select("barcode, precio_final, stock, proveedores!inner (nombre)")
+    .in("barcode", barcodes);
+  if (error) throw error;
+  for (const fila of (data ?? []) as unknown as {
+    barcode: string;
+    precio_final: number | string;
+    stock: number;
+    proveedores: { nombre: string } | null;
+  }[]) {
+    const proveedor = fila.proveedores?.nombre;
+    if (!proveedor) continue;
+    if (fila.stock <= 0 && stockConocido({ nombre_proveedor: proveedor })) continue;
+    const precio = Number(fila.precio_final);
+    const actual = mejores.get(fila.barcode);
+    if (!actual || precio < actual.precio) mejores.set(fila.barcode, { precio, proveedor });
+  }
+  return mejores;
+}
+
+function resuelto(
+  p: { barcode: string; nombre_comercial: string },
+  precios: Map<string, { precio: number; proveedor: string }>
+): ProductoResuelto {
+  const mejor = precios.get(p.barcode);
+  return {
+    barcode: p.barcode,
+    nombre_comercial: p.nombre_comercial,
+    mejor_precio: mejor?.precio ?? null,
+    mejor_proveedor: mejor?.proveedor ?? null,
+  };
+}
+
+export async function resolverLista(
+  lineas: { ean: string | null; nombre: string | null }[]
+): Promise<ActionResponse<ResolucionLinea[]>> {
+  if (!Array.isArray(lineas) || lineas.length === 0 || lineas.length > MAX_LINEAS_LISTA) {
+    return { success: false, error: `La lista debe tener entre 1 y ${MAX_LINEAS_LISTA} productos.` };
+  }
+  const limpias = lineas.map((l) => ({
+    ean: typeof l?.ean === "string" && esEan(l.ean) ? l.ean : null,
+    nombre: typeof l?.nombre === "string" ? l.nombre.trim().replace(/\s+/g, " ").slice(0, 100) : null,
+  }));
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { supabase } = auth;
+
+    const eans = [...new Set(limpias.flatMap((l) => (l.ean ? [l.ean] : [])))];
+    const porEan = new Map<string, { barcode: string; nombre_comercial: string }>();
+    if (eans.length > 0) {
+      const { data, error } = await supabase
+        .from("productos")
+        .select("barcode, nombre_comercial")
+        .in("barcode", eans);
+      if (error) throw error;
+      for (const p of data ?? []) porEan.set(p.barcode, p);
+    }
+
+    const porNombre = await enParalelo(limpias, async (l) =>
+      !l.ean && l.nombre && l.nombre.length >= 2
+        ? (await encontrarProductos(supabase, l.nombre, OPCIONES_AMBIGUAS + 1)).productos
+        : null
+    );
+
+    const candidatos = new Set<string>(porEan.keys());
+    for (const lista of porNombre) for (const p of lista ?? []) candidatos.add(p.barcode);
+    const precios = await mejoresPrecios(supabase, [...candidatos]);
+
+    const data: ResolucionLinea[] = limpias.map((l, i) => {
+      if (l.ean) {
+        const p = porEan.get(l.ean);
+        return p ? { estado: "encontrado", producto: resuelto(p, precios) } : { estado: "no_encontrado" };
+      }
+      const encontrados = porNombre[i] ?? [];
+      if (encontrados.length === 1) return { estado: "encontrado", producto: resuelto(encontrados[0], precios) };
+      if (encontrados.length > 1) {
+        return {
+          estado: "ambiguo",
+          opciones: encontrados.slice(0, OPCIONES_AMBIGUAS).map((p) => resuelto(p, precios)),
+        };
+      }
+      return { estado: "no_encontrado" };
+    });
+    return { success: true, data };
+  } catch (err) {
+    console.error("[Pedido] Error revisando la lista:", err);
+    return { success: false, error: "No se pudo revisar la lista. Intenta nuevamente." };
+  }
+}
+
+async function agregarItems(
+  supabase: Supabase,
+  entrada: { barcode: string; cantidad: number }[]
+): Promise<ResultadoAgregarVarios> {
+  const items = sumarPorBarcode(entrada);
+  const omitidos: ResultadoAgregarVarios["omitidos"] = [];
+
+  const { data: existentes, error } = await supabase
+    .from("productos")
+    .select("barcode")
+    .in(
+      "barcode",
+      items.map((i) => i.barcode)
+    );
+  if (error) throw error;
+  const validos = new Set((existentes ?? []).map((p) => p.barcode));
+
+  const id = await idBorrador(supabase);
+  let enPedido = new Set<string>();
+  if (id !== null) {
+    const { data: actuales, error: errorActuales } = await supabase
+      .from("pedido_items")
+      .select("barcode")
+      .eq("pedido_id", id);
+    if (errorActuales) throw errorActuales;
+    enPedido = new Set((actuales ?? []).map((a) => a.barcode));
+  }
+
+  let cupo = MAX_ITEMS_PEDIDO - enPedido.size;
+  const aAgregar: { barcode: string; cantidad: number }[] = [];
+  for (const item of items) {
+    if (!validos.has(item.barcode)) {
+      omitidos.push({ barcode: item.barcode, motivo: "no_existe" });
+    } else if (enPedido.has(item.barcode)) {
+      aAgregar.push(item);
+    } else if (cupo > 0) {
+      cupo--;
+      aAgregar.push(item);
+    } else {
+      omitidos.push({ barcode: item.barcode, motivo: "limite" });
+    }
+  }
+
+  const precios = await mejoresPrecios(
+    supabase,
+    aAgregar.map((i) => i.barcode)
+  );
+  const resultados = await enParalelo(aAgregar, async (item) => {
+    const { error: errorAgregar } = await supabase.rpc("agregar_al_pedido", {
+      p_barcode: item.barcode,
+      p_cantidad: item.cantidad,
+      p_precio: precios.get(item.barcode)?.precio ?? null,
+    });
+    if (errorAgregar) console.error("[Pedido] Error agregando", item.barcode, errorAgregar);
+    return !errorAgregar;
+  });
+  resultados.forEach((ok, i) => {
+    if (!ok) omitidos.push({ barcode: aAgregar[i].barcode, motivo: "error" });
+  });
+  return { agregados: resultados.filter(Boolean).length, omitidos };
+}
+
+export async function agregarVarios(
+  items: { barcode: string; cantidad: number }[]
+): Promise<ActionResponse<ResultadoAgregarVarios>> {
+  if (
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > MAX_LINEAS_LISTA ||
+    !items.every((i) => barcodeValido(i?.barcode) && cantidadValida(i?.cantidad))
+  ) {
+    return { success: false, error: `Revisa la lista: cantidades entre 1 y ${CANTIDAD_MAXIMA}.` };
+  }
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    return { success: true, data: await agregarItems(auth.supabase, items) };
+  } catch (err) {
+    console.error("[Pedido] Error agregando la lista:", err);
+    return { success: false, error: "No se pudo agregar la lista. Intenta nuevamente." };
+  }
+}
+
+export async function repetirPedido(pedidoId: number): Promise<ActionResponse<ResultadoAgregarVarios>> {
+  if (!Number.isInteger(pedidoId) || pedidoId <= 0) return { success: false, error: ERROR_GENERICO };
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { supabase } = auth;
+    const { data, error } = await supabase
+      .from("pedidos")
+      .select("id, pedido_lineas (barcode, cantidad)")
+      .eq("id", pedidoId)
+      .eq("estado", "pedido")
+      .maybeSingle();
+    if (error) throw error;
+    const lineas = (data?.pedido_lineas ?? []) as { barcode: string; cantidad: number }[];
+    if (lineas.length === 0) return { success: false, error: "Ese pedido no tiene productos." };
+    return { success: true, data: await agregarItems(supabase, lineas) };
+  } catch (err) {
+    console.error("[Pedido] Error repitiendo el pedido:", err);
+    return { success: false, error: "No se pudo repetir el pedido. Intenta nuevamente." };
   }
 }

@@ -70,20 +70,27 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
     timeZone: "America/Santiago",
   }).format(pedido.fecha);
 
+  const filas = pedido.grupos
+    .flatMap((g) => g.lineas.map((l) => ({ ...l, proveedor: g.proveedor })))
+    .sort((x, y) => x.proveedor.localeCompare(y.proveedor, "es") || x.nombre.localeCompare(y.nombre, "es"));
+
   const resumen: SheetData = [
     [{ value: pedido.titulo, fontWeight: "bold", fontSize: 14 }],
     [{ value: `Generado: ${fecha}` }],
     [],
-    encabezados(["Proveedor", "Productos", "Unidades", "Total"]),
-    ...pedido.grupos.map((g): Row => [
-      { value: g.proveedor },
-      { value: g.lineas.length, type: Number },
-      { value: g.lineas.reduce((s, l) => s + l.cantidad, 0), type: Number },
-      { value: totalGrupo(g), type: Number, format: FORMATO_CLP },
+    encabezados(["Producto", "Proveedor", "Cantidad", "Precio unit.", "Subtotal", "EAN"]),
+    ...filas.map((l): Row => [
+      { value: l.nombre },
+      { value: l.proveedor },
+      { value: l.cantidad, type: Number },
+      { value: l.precioUnitario, type: Number, format: FORMATO_CLP },
+      { value: l.precioUnitario * l.cantidad, type: Number, format: FORMATO_CLP },
+      { value: l.barcode, type: String },
     ]),
     [
       { value: "Total", fontWeight: "bold" },
       null,
+      { value: filas.reduce((s, l) => s + l.cantidad, 0), type: Number, fontWeight: "bold" },
       null,
       { value: total, type: Number, format: FORMATO_CLP, fontWeight: "bold" },
     ],
@@ -93,44 +100,20 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
       { value: "Ahorro vs. el más caro" },
       null,
       null,
+      null,
       { value: pedido.ahorro, type: Number, format: FORMATO_CLP },
     ]);
   }
-  resumen.push(
-    [],
-    [{ value: "Productos", fontWeight: "bold", fontSize: 12 }],
-    encabezados(["Producto", "Proveedor", "Cantidad", "Subtotal", "Precio unit.", "EAN"]),
-    ...pedido.grupos
-      .flatMap((g) => g.lineas.map((l) => ({ ...l, proveedor: g.proveedor })))
-      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es") || a.proveedor.localeCompare(b.proveedor, "es"))
-      .map((l): Row => [
-        { value: l.nombre },
-        { value: l.proveedor },
-        { value: l.cantidad, type: Number },
-        { value: l.precioUnitario * l.cantidad, type: Number, format: FORMATO_CLP },
-        { value: l.precioUnitario, type: Number, format: FORMATO_CLP },
-        { value: l.barcode, type: String },
-      ])
-  );
   if (pedido.pendientes?.length) {
     resumen.push(
       [],
-      [{ value: "Sin stock suficiente (no incluidos en el total)", fontWeight: "bold", fontSize: 12 }],
-      encabezados(["Producto", "Motivo", "Cantidad", "", "", "EAN"]),
-      ...pedido.pendientes.map((p): Row => [
-        { value: p.nombre },
-        { value: p.motivo },
-        { value: p.cantidad, type: Number },
-        null,
-        null,
-        { value: p.barcode, type: String },
-      ])
+      [{ value: `${pedido.pendientes.length} producto(s) sin stock suficiente no incluidos: ver hoja "Sin stock".` }]
     );
   }
 
   const conStock = pedido.grupos.some((g) => g.lineas.some((l) => l.stock !== undefined));
   const hojas = [
-    { sheet: "Resumen", data: resumen, columns: [{ width: 48 }, { width: 22 }, { width: 11 }, { width: 14 }, { width: 13 }, { width: 16 }] },
+    { sheet: "Resumen", data: resumen, columns: [{ width: 48 }, { width: 20 }, { width: 11 }, { width: 13 }, { width: 14 }, { width: 16 }] },
     ...pedido.grupos.map((g) => ({
       sheet: nombreHoja(g.proveedor, usados),
       stickyRowsCount: 1,
