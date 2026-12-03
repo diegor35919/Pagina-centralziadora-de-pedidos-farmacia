@@ -1,5 +1,5 @@
-import { parseFechaUTC } from "@/lib/fechas";
-import type { OfertaProveedor } from "@/types";
+import { parseFechaUTC } from "./fechas";
+import type { OfertaProveedor } from "../types";
 
 export const HORAS_DESACTUALIZADO = 24;
 

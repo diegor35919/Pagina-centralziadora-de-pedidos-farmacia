@@ -45,6 +45,7 @@ export interface ResultadoCotizacion {
 // ---------------------------------------------------------------------------
 
 export interface OfertaProveedor {
+  id_proveedor: number;
   nombre_proveedor: string;
   url_portal: string | null;
   precio_final: number;
@@ -84,9 +85,7 @@ export interface ResultadoStockEnVivo {
   consultadoEn: string;
 }
 
-export interface OfertaPedido extends OfertaProveedor {
-  id_proveedor: number;
-}
+export type OfertaPedido = OfertaProveedor;
 
 export interface ItemPedido {
   barcode: string;

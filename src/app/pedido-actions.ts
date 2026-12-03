@@ -132,8 +132,12 @@ export async function contarPedido(): Promise<ActionResponse<number>> {
 export async function agregarAlPedido(
   barcode: string,
   cantidad: number,
-  precio: number | null
+  precio: number | null,
+  idProveedor: number | null = null
 ): Promise<ActionResponse<number>> {
+  if (idProveedor !== null && !(Number.isInteger(idProveedor) && idProveedor > 0)) {
+    return { success: false, error: "Proveedor no válido." };
+  }
   if (!barcodeValido(barcode) || !cantidadValida(cantidad)) {
     return { success: false, error: `La cantidad debe ser un número entre 1 y ${CANTIDAD_MAXIMA}.` };
   }
@@ -163,6 +167,17 @@ export async function agregarAlPedido(
       p_precio: precioValido,
     });
     if (error) throw error;
+    if (idProveedor !== null) {
+      const borrador = await idBorrador(supabase);
+      if (borrador !== null) {
+        const { error: errorFijar } = await supabase
+          .from("pedido_items")
+          .update({ id_proveedor_fijado: idProveedor, actualizado_en: new Date().toISOString() })
+          .eq("pedido_id", borrador)
+          .eq("barcode", barcode);
+        if (errorFijar) throw errorFijar;
+      }
+    }
     return { success: true, data: Number(data) };
   } catch (err) {
     console.error("[Pedido] Error agregando producto:", err);

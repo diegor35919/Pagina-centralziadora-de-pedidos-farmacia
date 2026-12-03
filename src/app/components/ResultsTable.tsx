@@ -98,7 +98,7 @@ function ProductoCard({
               Solo un proveedor
             </span>
           )}
-          <AgregarAlPedido barcode={producto.barcode} precio={disponibles[0]?.precio_final ?? null} />
+          <AgregarAlPedido barcode={producto.barcode} ofertas={ofertas} />
         </div>
       </header>
 

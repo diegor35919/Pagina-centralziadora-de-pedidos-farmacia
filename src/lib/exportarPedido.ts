@@ -96,13 +96,41 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
       { value: pedido.ahorro, type: Number, format: FORMATO_CLP },
     ]);
   }
+  resumen.push(
+    [],
+    [{ value: "Productos", fontWeight: "bold", fontSize: 12 }],
+    encabezados(["Producto", "Proveedor", "Cantidad", "Subtotal", "Precio unit.", "EAN"]),
+    ...pedido.grupos
+      .flatMap((g) => g.lineas.map((l) => ({ ...l, proveedor: g.proveedor })))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es") || a.proveedor.localeCompare(b.proveedor, "es"))
+      .map((l): Row => [
+        { value: l.nombre },
+        { value: l.proveedor },
+        { value: l.cantidad, type: Number },
+        { value: l.precioUnitario * l.cantidad, type: Number, format: FORMATO_CLP },
+        { value: l.precioUnitario, type: Number, format: FORMATO_CLP },
+        { value: l.barcode, type: String },
+      ])
+  );
   if (pedido.pendientes?.length) {
-    resumen.push([], [{ value: `Sin asignar: ${pedido.pendientes.length} producto(s), ver hoja "Sin stock".` }]);
+    resumen.push(
+      [],
+      [{ value: "Sin stock suficiente (no incluidos en el total)", fontWeight: "bold", fontSize: 12 }],
+      encabezados(["Producto", "Motivo", "Cantidad", "", "", "EAN"]),
+      ...pedido.pendientes.map((p): Row => [
+        { value: p.nombre },
+        { value: p.motivo },
+        { value: p.cantidad, type: Number },
+        null,
+        null,
+        { value: p.barcode, type: String },
+      ])
+    );
   }
 
   const conStock = pedido.grupos.some((g) => g.lineas.some((l) => l.stock !== undefined));
   const hojas = [
-    { sheet: "Resumen", data: resumen, columns: [{ width: 32 }, { width: 12 }, { width: 12 }, { width: 16 }] },
+    { sheet: "Resumen", data: resumen, columns: [{ width: 48 }, { width: 22 }, { width: 11 }, { width: 14 }, { width: 13 }, { width: 16 }] },
     ...pedido.grupos.map((g) => ({
       sheet: nombreHoja(g.proveedor, usados),
       stickyRowsCount: 1,

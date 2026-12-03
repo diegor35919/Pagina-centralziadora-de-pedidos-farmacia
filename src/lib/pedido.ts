@@ -1,6 +1,6 @@
-import { HORAS_DESACTUALIZADO, horasDesde, stockConocido } from "@/lib/formato";
-import { aplicarEnVivo, type ConEnVivo } from "@/lib/ofertas";
-import type { ItemPedido, OfertaPedido, ResultadoStockEnVivo } from "@/types";
+import { HORAS_DESACTUALIZADO, horasDesde, stockConocido } from "./formato";
+import { aplicarEnVivo, type ConEnVivo } from "./ofertas";
+import type { ItemPedido, OfertaPedido, ResultadoStockEnVivo } from "../types";
 
 export const CANTIDAD_MAXIMA = 9999;
 export const MAX_ITEMS_PEDIDO = 150;
