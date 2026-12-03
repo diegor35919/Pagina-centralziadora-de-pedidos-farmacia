@@ -40,7 +40,7 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
 | `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
 | `pedidos`, `pedido_items`, `pedido_lineas` | Lista de pedido compartida: el borrador (un solo pedido abierto), sus productos y, al marcarlo como pedido, la foto final por proveedor |
 
-Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `006…` (ejecutar en orden en el SQL Editor de Supabase).
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `007…` (ejecutar en orden en el SQL Editor de Supabase).
 
 ### Seguridad
 
@@ -78,6 +78,10 @@ Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** 
 - **Marcar como pedido** guarda la foto en el historial (**/pedidos**, con su Excel). Si otro usuario cambió el pedido mientras se revisaba, no se cierra: se recarga para revisarlo de nuevo.
 - **Pegar lista:** en /pedido se pegan columnas copiadas desde Excel (EAN o nombre, y cantidad; tabulación, `;` o `,`). Se revisa cada línea antes de agregar: los nombres con varias coincidencias se eligen de una lista, los repetidos se suman y lo que no existe se informa (`src/lib/lista.ts`).
 - **Repetir pedido:** desde el historial agrega los mismos productos y cantidades al pedido actual, con los precios de hoy.
+- **Historial:** muestra quién marcó cada pedido. Un pedido se puede **anular** (queda oculto, con quién y cuándo lo anuló) y **restaurar**.
+
+### Aviso de precios desactualizados
+Bajo el encabezado aparece un aviso si un proveedor se saltó la última corrida programada del ETL (lunes a sábado 07:00 y 15:00, con 3 h de margen), según la fecha de su actualización más reciente (`estado_proveedores` en `sql/migrations/007_aviso_anular_autor.sql`, `src/lib/actualizacion.ts`). Los proveedores sin productos, como MIDN, no se avisan. Si el ETL falla, la Action queda en rojo y GitHub envía un correo.
 
 ### Búsqueda
 `buscar_productos` (`sql/migrations/006_busqueda_tolerante.sql`) ignora tildes y mayúsculas (`unaccent`) y, si no hay coincidencias exactas, muestra los nombres más parecidos (`pg_trgm`), por ejemplo "ibuprofen" o "paracetamo". Si la migración no está aplicada, la web usa la búsqueda anterior.

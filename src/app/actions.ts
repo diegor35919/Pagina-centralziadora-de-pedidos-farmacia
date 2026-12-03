@@ -282,3 +282,29 @@ export async function verificarStockEnVivo(
     return { success: true, data: null };
   }
 }
+
+export interface EstadoProveedor {
+  id_proveedor: number;
+  nombre: string;
+  ultima_actualizacion: string | null;
+  productos: number;
+}
+
+export async function obtenerEstadoProveedores(): Promise<ActionResponse<EstadoProveedor[]>> {
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { data, error } = await auth.supabase.rpc("estado_proveedores");
+    if (error) {
+      console.warn("[Proveedores] estado_proveedores no disponible:", error.message);
+      return { success: false, error: "Sin datos de actualización." };
+    }
+    return {
+      success: true,
+      data: ((data ?? []) as EstadoProveedor[]).map((p) => ({ ...p, productos: Number(p.productos) })),
+    };
+  } catch (err) {
+    console.error("[Proveedores] Error leyendo el estado:", err);
+    return { success: false, error: "Sin datos de actualización." };
+  }
+}

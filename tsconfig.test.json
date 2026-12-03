@@ -10,5 +10,5 @@
     "rootDir": "src",
     "outDir": ".test-out"
   },
-  "files": ["src/lib/pedido.test.ts", "src/lib/lista.test.ts"]
+  "files": ["src/lib/pedido.test.ts", "src/lib/lista.test.ts", "src/lib/actualizacion.test.ts"]
 }

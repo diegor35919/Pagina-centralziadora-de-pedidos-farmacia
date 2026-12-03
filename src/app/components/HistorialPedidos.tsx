@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
 import { avisarCambioPedido } from "@/app/components/ContadorPedido";
-import { listarPedidos, repetirPedido } from "@/app/pedido-actions";
+import { anularPedido, listarPedidos, repetirPedido, restaurarPedido } from "@/app/pedido-actions";
 import {
   descargarPedidoExcel,
   nombreArchivo,
@@ -37,8 +37,22 @@ function total(grupo: GrupoExportable): number {
   return grupo.lineas.reduce((s, l) => s + l.precioUnitario * l.cantidad, 0);
 }
 
-function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
+function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: () => void }) {
   const [abierto, setAbierto] = useState(false);
+  const [confirmandoAnular, setConfirmandoAnular] = useState(false);
+  const [errorEstado, setErrorEstado] = useState<string | null>(null);
+  const [cambiando, startCambio] = useTransition();
+  const anulado = pedido.estado === "anulado";
+
+  function cambiarEstado(accion: (id: number) => Promise<{ success: boolean; error?: string }>) {
+    setErrorEstado(null);
+    startCambio(async () => {
+      const res = await accion(pedido.id).catch(() => null);
+      setConfirmandoAnular(false);
+      if (!res?.success) setErrorEstado(res?.error ?? "No se pudo guardar el cambio. Intenta nuevamente.");
+      onCambio();
+    });
+  }
   const [exportando, setExportando] = useState(false);
   const [error, setError] = useState(false);
   const [repeticion, setRepeticion] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -86,22 +100,61 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
   }
 
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <article
+      className={`rounded-2xl border shadow-sm overflow-hidden ${
+        anulado ? "border-slate-200 bg-slate-50" : "border-slate-200 bg-white"
+      }`}
+    >
       <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <button type="button" onClick={() => setAbierto((a) => !a)} className="flex items-center gap-3 text-left">
           <span className={`text-slate-400 transition-transform ${abierto ? "rotate-90" : ""}`}>▶</span>
           <span>
             <span className="block font-semibold text-slate-900">
-              Pedido N° {pedido.id} · {formatFechaCompleta(pedido.cerrado_en)}
+              <span className={anulado ? "text-slate-500 line-through" : ""}>
+                Pedido N° {pedido.id} · {formatFechaCompleta(pedido.cerrado_en)}
+              </span>
+              {anulado && (
+                <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                  Anulado
+                </span>
+              )}
             </span>
             <span className="block text-xs text-slate-500">
               {pedido.lineas.length} línea{pedido.lineas.length !== 1 ? "s" : ""} ·{" "}
               {grupos.map((g) => g.proveedor).join(", ")}
+              {pedido.cerrado_por && ` · marcado por ${pedido.cerrado_por}`}
             </span>
+            {anulado && (
+              <span className="block text-xs text-slate-500">
+                Anulado{pedido.anulado_por ? ` por ${pedido.anulado_por}` : ""}
+                {pedido.anulado_en ? ` el ${formatFechaCompleta(pedido.anulado_en)}` : ""}
+              </span>
+            )}
           </span>
         </button>
         <div className="flex items-center gap-3">
-          <span className="text-lg font-extrabold text-slate-900">{formatPrecio(totalPedido)}</span>
+          <span className={`text-lg font-extrabold ${anulado ? "text-slate-400 line-through" : "text-slate-900"}`}>
+            {formatPrecio(totalPedido)}
+          </span>
+          {anulado ? (
+            <button
+              type="button"
+              onClick={() => cambiarEstado(restaurarPedido)}
+              disabled={cambiando}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+            >
+              {cambiando ? "Guardando…" : "Restaurar"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmandoAnular(true)}
+              disabled={cambiando}
+              className="rounded-lg px-2 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+            >
+              Anular
+            </button>
+          )}
           <button
             type="button"
             onClick={repetir}
@@ -121,6 +174,33 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
           </button>
         </div>
       </header>
+      {confirmandoAnular && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-red-100 bg-red-50 px-4 py-2 text-xs text-red-800">
+          <span>
+            ¿Anular el pedido N° {pedido.id}? Queda en el historial como anulado y se puede restaurar.
+          </span>
+          <span className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => cambiarEstado(anularPedido)}
+              disabled={cambiando}
+              className="rounded-lg bg-red-600 px-3 py-1 font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {cambiando ? "Anulando…" : "Sí, anular"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmandoAnular(false)}
+              className="rounded-lg px-3 py-1 font-semibold hover:bg-red-100"
+            >
+              Cancelar
+            </button>
+          </span>
+        </div>
+      )}
+      {errorEstado && (
+        <p className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs text-red-700">{errorEstado}</p>
+      )}
       {repeticion && (
         <p
           className={`flex flex-wrap items-center gap-x-3 border-t px-4 py-2 text-xs ${
@@ -173,6 +253,8 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
 
 export function HistorialPedidos({ pedidos: iniciales }: { pedidos: PedidoCerrado[] }) {
   const [pedidos, setPedidos] = useState(iniciales);
+  const [verAnulados, setVerAnulados] = useState(false);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let activo = true;
@@ -184,7 +266,10 @@ export function HistorialPedidos({ pedidos: iniciales }: { pedidos: PedidoCerrad
     return () => {
       activo = false;
     };
-  }, []);
+  }, [version]);
+
+  const anulados = pedidos.filter((p) => p.estado === "anulado").length;
+  const visibles = verAnulados ? pedidos : pedidos.filter((p) => p.estado !== "anulado");
 
   if (pedidos.length === 0) {
     return (
@@ -198,8 +283,24 @@ export function HistorialPedidos({ pedidos: iniciales }: { pedidos: PedidoCerrad
   }
   return (
     <div className="flex flex-col gap-3">
-      {pedidos.map((p) => (
-        <TarjetaPedido key={p.id} pedido={p} />
+      {anulados > 0 && (
+        <label className="flex items-center gap-2 self-end text-xs text-slate-600">
+          <input
+            type="checkbox"
+            checked={verAnulados}
+            onChange={(e) => setVerAnulados(e.target.checked)}
+            className="h-4 w-4 accent-emerald-600"
+          />
+          Mostrar anulados ({anulados})
+        </label>
+      )}
+      {visibles.length === 0 && (
+        <p className="rounded-2xl border border-dashed border-slate-300 bg-white py-10 text-center text-sm text-slate-500">
+          Todos los pedidos están anulados.
+        </p>
+      )}
+      {visibles.map((p) => (
+        <TarjetaPedido key={p.id} pedido={p} onCambio={() => setVersion((v) => v + 1)} />
       ))}
     </div>
   );

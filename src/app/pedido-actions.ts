@@ -328,7 +328,11 @@ export async function cerrarPedido(
 
 interface FilaPedidoCerrado {
   id: number;
+  estado: string;
   cerrado_en: string;
+  cerrado_por: string | null;
+  anulado_en?: string | null;
+  anulado_por?: string | null;
   pedido_lineas: {
     barcode: string;
     nombre_producto: string;
@@ -338,22 +342,80 @@ interface FilaPedidoCerrado {
   }[];
 }
 
+async function nombresUsuarios(supabase: Supabase): Promise<Map<string, string>> {
+  const { data, error } = await supabase.rpc("nombres_usuarios_farmacia");
+  if (error) {
+    console.warn("[Pedido] nombres_usuarios_farmacia no disponible:", error.message);
+    return new Map();
+  }
+  return new Map(((data ?? []) as { user_id: string; nombre: string }[]).map((u) => [u.user_id, u.nombre]));
+}
+
+async function cambiarEstadoPedido(
+  pedidoId: number,
+  desde: "pedido" | "anulado",
+  hacia: "pedido" | "anulado"
+): Promise<ActionResponse<null>> {
+  if (!Number.isInteger(pedidoId) || pedidoId <= 0) return { success: false, error: ERROR_GENERICO };
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { supabase } = auth;
+    const usuario = (await supabase.auth.getUser()).data.user?.id ?? null;
+    const { data, error } = await supabase
+      .from("pedidos")
+      .update(
+        hacia === "anulado"
+          ? { estado: "anulado", anulado_en: new Date().toISOString(), anulado_por: usuario }
+          : { estado: "pedido", anulado_en: null, anulado_por: null }
+      )
+      .eq("id", pedidoId)
+      .eq("estado", desde)
+      .select("id");
+    if (error) throw error;
+    if (!data?.length) {
+      return {
+        success: false,
+        error: hacia === "anulado" ? "Ese pedido ya estaba anulado. Recarga la página." : "Ese pedido ya estaba activo. Recarga la página.",
+      };
+    }
+    return { success: true, data: null };
+  } catch (err) {
+    console.error("[Pedido] Error cambiando el estado:", err);
+    return { success: false, error: ERROR_GENERICO };
+  }
+}
+
+export async function anularPedido(pedidoId: number): Promise<ActionResponse<null>> {
+  return cambiarEstadoPedido(pedidoId, "pedido", "anulado");
+}
+
+export async function restaurarPedido(pedidoId: number): Promise<ActionResponse<null>> {
+  return cambiarEstadoPedido(pedidoId, "anulado", "pedido");
+}
+
 export async function listarPedidos(): Promise<ActionResponse<PedidoCerrado[]>> {
   try {
     const auth = await obtenerUsuarioAutorizado();
     if (!auth.ok) return { success: false, error: auth.error };
     const { data, error } = await auth.supabase
       .from("pedidos")
-      .select("id, cerrado_en, pedido_lineas (barcode, nombre_producto, nombre_proveedor, cantidad, precio_unitario)")
-      .eq("estado", "pedido")
+      .select("*, pedido_lineas (barcode, nombre_producto, nombre_proveedor, cantidad, precio_unitario)")
+      .in("estado", ["pedido", "anulado"])
       .order("cerrado_en", { ascending: false })
       .limit(HISTORIAL_MAXIMO);
     if (error) throw error;
+    const nombres = await nombresUsuarios(auth.supabase);
+    const nombre = (id: string | null | undefined) => (id ? (nombres.get(id) ?? null) : null);
     return {
       success: true,
       data: ((data ?? []) as unknown as FilaPedidoCerrado[]).map((p) => ({
         id: p.id,
+        estado: p.estado === "anulado" ? "anulado" : "pedido",
         cerrado_en: p.cerrado_en,
+        cerrado_por: nombre(p.cerrado_por),
+        anulado_en: p.anulado_en ?? null,
+        anulado_por: nombre(p.anulado_por),
         lineas: p.pedido_lineas.map((l) => ({ ...l, precio_unitario: Number(l.precio_unitario) })),
       })),
     };
@@ -570,7 +632,7 @@ export async function repetirPedido(pedidoId: number): Promise<ActionResponse<Re
       .from("pedidos")
       .select("id, pedido_lineas (barcode, cantidad)")
       .eq("id", pedidoId)
-      .eq("estado", "pedido")
+      .in("estado", ["pedido", "anulado"])
       .maybeSingle();
     if (error) throw error;
     const lineas = (data?.pedido_lineas ?? []) as { barcode: string; cantidad: number }[];
