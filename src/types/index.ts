@@ -129,7 +129,11 @@ export interface LineaPedidoCerrado {
 
 export interface PedidoCerrado {
   id: number;
+  estado: "pedido" | "anulado";
   cerrado_en: string;
+  cerrado_por: string | null;
+  anulado_en: string | null;
+  anulado_por: string | null;
   lineas: LineaPedidoCerrado[];
 }
 
