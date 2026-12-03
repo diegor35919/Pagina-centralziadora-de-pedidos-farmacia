@@ -84,6 +84,38 @@ export interface ResultadoStockEnVivo {
   consultadoEn: string;
 }
 
+export interface OfertaPedido extends OfertaProveedor {
+  id_proveedor: number;
+}
+
+export interface ItemPedido {
+  barcode: string;
+  nombre_comercial: string;
+  cantidad: number;
+  id_proveedor_fijado: number | null;
+  precio_al_agregar: number | null;
+  ofertas: OfertaPedido[];
+}
+
+export interface PedidoBorrador {
+  id: number | null;
+  items: ItemPedido[];
+}
+
+export interface LineaPedidoCerrado {
+  barcode: string;
+  nombre_producto: string;
+  nombre_proveedor: string;
+  cantidad: number;
+  precio_unitario: number;
+}
+
+export interface PedidoCerrado {
+  id: number;
+  cerrado_en: string;
+  lineas: LineaPedidoCerrado[];
+}
+
 // ---------------------------------------------------------------------------
 // Estado de la búsqueda en el componente
 // ---------------------------------------------------------------------------

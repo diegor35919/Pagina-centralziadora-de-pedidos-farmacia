@@ -38,8 +38,9 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
 | `producto_proveedor` | Precio y stock de cada producto en cada proveedor |
 | `proveedor_codigo_ean` | EAN → código interno del proveedor: Global Pharma (su catálogo no trae EAN) y Provefarma (ID Salesforce, para el stock en vivo) |
 | `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
+| `pedidos`, `pedido_items`, `pedido_lineas` | Lista de pedido compartida: el borrador (un solo pedido abierto), sus productos y, al marcarlo como pedido, la foto final por proveedor |
 
-Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `004…` (ejecutar en orden en el SQL Editor de Supabase).
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `005…` (ejecutar en orden en el SQL Editor de Supabase).
 
 ### Seguridad
 
@@ -66,6 +67,15 @@ Cada proveedor es una clase en `etl/providers/` que hereda de `core/base_scraper
 Al mostrar resultados, la web consulta en paralelo, y por separado, los portales de **Provefarma** y **Gava** (`verificarStockEnVivo` en `src/app/actions.ts` → `src/lib/provefarma.ts` y `src/lib/gava.ts`). Reemplaza su stock y precio por los actuales, marcados como **● en vivo**, y cada fila se actualiza apenas responde su proveedor. Las ofertas sin stock van al final y no compiten por "Mejor precio".
 - Tope de tiempo: 4 s para Provefarma y 6 s para Gava, que consulta producto por producto (~0,5 s en una búsqueda normal, ~3 s con 60 productos). Si un proveedor falla, se demora o no tiene credenciales, se muestran los datos del ETL sin avisos al usuario. El motivo queda en Vercel → Logs (buscar `[Stock en vivo]`).
 - Mediven no informa stock en su API, y Global Pharma bloquea las IPs de servidores (Cloudflare), así que esos dos siguen con los datos del ETL.
+
+### Lista de pedido
+Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** la lista se reparte sola por proveedor (`repartirPedido` en `src/lib/pedido.ts`), con el stock en vivo de Provefarma y Gava:
+- Cada producto va al proveedor **más barato con stock suficiente**. Si ninguno tiene la cantidad completa, se divide entre proveedores; lo que falta, o lo que nadie tiene, queda en **Sin stock suficiente** y pasa al pedido siguiente al marcar el actual.
+- Con precios iguales gana el proveedor que ya está en el pedido. Mediven, que no informa stock, cuenta como disponible y se marca «stock no informado».
+- El proveedor se puede elegir a mano: se respeta aunque se quede sin stock (con aviso) y solo se reasigna si deja de ofrecer el producto.
+- Avisos por línea: dato antiguo (más de 24 h sin actualizar), cambio de precio desde que se agregó y proveedor con un solo producto.
+- **Copiar lista** por proveedor (EAN, producto y cantidad separados por tabulación) y **Exportar Excel** (`.xlsx` con resumen, una hoja por proveedor y otra con lo que quedó sin stock).
+- **Marcar como pedido** guarda la foto en el historial (**/pedidos**, con su Excel). Si otro usuario cambió el pedido mientras se revisaba, no se cierra: se recarga para revisarlo de nuevo.
 
 ---
 
