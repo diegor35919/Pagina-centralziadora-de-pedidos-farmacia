@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
 import { avisarCambioPedido } from "@/app/components/ContadorPedido";
-import { repetirPedido } from "@/app/pedido-actions";
+import { listarPedidos, repetirPedido } from "@/app/pedido-actions";
 import {
   descargarPedidoExcel,
   nombreArchivo,
@@ -171,7 +171,21 @@ function TarjetaPedido({ pedido }: { pedido: PedidoCerrado }) {
   );
 }
 
-export function HistorialPedidos({ pedidos }: { pedidos: PedidoCerrado[] }) {
+export function HistorialPedidos({ pedidos: iniciales }: { pedidos: PedidoCerrado[] }) {
+  const [pedidos, setPedidos] = useState(iniciales);
+
+  useEffect(() => {
+    let activo = true;
+    listarPedidos()
+      .then((res) => {
+        if (activo && res.success && res.data) setPedidos(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      activo = false;
+    };
+  }, []);
+
   if (pedidos.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center text-slate-500">

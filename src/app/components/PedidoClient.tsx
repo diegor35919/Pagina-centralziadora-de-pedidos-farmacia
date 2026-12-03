@@ -443,12 +443,24 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
   }, []);
 
   useEffect(() => {
-    const alVolver = () => {
-      if (document.visibilityState === "visible") void recargar();
+    let activo = true;
+    const actualizar = () => {
+      obtenerPedidoBorrador()
+        .then((res) => {
+          if (activo && res.success && res.data) setPedido(res.data);
+        })
+        .catch(() => {});
     };
+    const alVolver = () => {
+      if (document.visibilityState === "visible") actualizar();
+    };
+    actualizar();
     document.addEventListener("visibilitychange", alVolver);
-    return () => document.removeEventListener("visibilitychange", alVolver);
-  }, [recargar]);
+    return () => {
+      activo = false;
+      document.removeEventListener("visibilitychange", alVolver);
+    };
+  }, []);
 
   const consultas = PROVEEDORES_EN_VIVO.map((proveedor) => ({
     proveedor,
