@@ -16,7 +16,7 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
  Gava (Odoo JSON-RPC)   │   (providers/) (pandas)  (upsert)   + Supabase Auth       resultados agrupados por producto
  Global Pharma (web)   ─┘
         ▲
-        └── GitHub Actions: lunes a sábado 07:00 y 15:00 (Chile)
+        └── GitHub Actions: lunes a sábado 07:17 y 15:17 (Chile)
             · Mediven, Provefarma y Gava en servidores de GitHub
             · Global Pharma en el runner del PC de la farmacia (Cloudflare bloquea IPs de GitHub)
 ```
@@ -81,7 +81,7 @@ Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** 
 - **Historial:** muestra quién marcó cada pedido. Un pedido se puede **anular** (queda oculto, con quién y cuándo lo anuló) y **restaurar**.
 
 ### Aviso de precios desactualizados
-Bajo el encabezado aparece un aviso si un proveedor se saltó la última corrida programada del ETL (lunes a sábado 07:00 y 15:00, con 3 h de margen), según la fecha de su actualización más reciente (`estado_proveedores` en `sql/migrations/007_aviso_anular_autor.sql`, `src/lib/actualizacion.ts`). Los proveedores sin productos, como MIDN, no se avisan. Si el ETL falla, la Action queda en rojo y GitHub envía un correo.
+Bajo el encabezado aparece un aviso si un proveedor se saltó la última corrida programada del ETL (lunes a sábado 07:17 y 15:17, con 3 h de margen), según la fecha de su actualización más reciente (`estado_proveedores` en `sql/migrations/007_aviso_anular_autor.sql`, `src/lib/actualizacion.ts`). Los proveedores sin productos, como MIDN, no se avisan. Si el ETL falla, la Action queda en rojo y GitHub envía un correo.
 
 ### Búsqueda
 `buscar_productos` (`sql/migrations/006_busqueda_tolerante.sql`) ignora tildes y mayúsculas (`unaccent`) y, si no hay coincidencias exactas, muestra los nombres más parecidos (`pg_trgm`), por ejemplo "ibuprofen" o "paracetamo". Si la migración no está aplicada, la web usa la búsqueda anterior.
@@ -106,7 +106,7 @@ Para quitar el acceso: `DELETE FROM usuarios_farmacia WHERE user_id = (SELECT id
 
 ### Runner local (Global Pharma)
 El PC de la farmacia está registrado como runner `farmacia-pc` (etiqueta `farmacia-local`) y corre como servicio de systemd.
-- **Tiene que estar prendido a las 07:00 y 15:00.** Si está apagado, el job queda en cola y GitHub lo cancela a las 24 h.
+- **Tiene que estar prendido a las 07:17 y 15:17.** Si está apagado, el job queda en cola y GitHub lo cancela a las 24 h.
 - Estado: `sudo systemctl status 'actions.runner.*'` o GitHub → Settings → Actions → Runners.
 - Reiniciar: `cd ~/actions-runner && sudo ./svc.sh stop && sudo ./svc.sh start`.
 
