@@ -54,3 +54,6 @@ bandit*.txt
 ruff_report.txt
 etl/*.html
 etl/debug/
+
+# tests
+/.test-out/

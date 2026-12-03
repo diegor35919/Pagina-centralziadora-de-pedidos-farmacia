@@ -1,4 +1,4 @@
-import type { OfertaProveedor, ResultadoStockEnVivo } from "@/types";
+import type { OfertaProveedor, ResultadoStockEnVivo } from "../types";
 
 export type ConEnVivo<T extends OfertaProveedor> = T & { enVivo: boolean };
 

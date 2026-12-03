@@ -26,6 +26,7 @@ import type {
 
 interface RawOfertaRow {
   barcode: string;
+  id_proveedor: number;
   precio_final: number;
   stock: number;
   fecha_actualizacion: string;
@@ -132,7 +133,7 @@ export async function buscarProductos(
     // 2. Todas las ofertas de esos productos, con su proveedor.
     const { data: ofertas, error: errorOfertas } = await supabase
       .from("producto_proveedor")
-      .select("barcode, precio_final, stock, fecha_actualizacion, proveedores!inner (nombre, url_portal)")
+      .select("barcode, id_proveedor, precio_final, stock, fecha_actualizacion, proveedores!inner (nombre, url_portal)")
       .in(
         "barcode",
         seleccion.map((p) => p.barcode)
@@ -150,6 +151,7 @@ export async function buscarProductos(
       if (!row.proveedores) continue;
       const lista = ofertasPorBarcode.get(row.barcode) ?? [];
       lista.push({
+        id_proveedor: row.id_proveedor,
         nombre_proveedor: row.proveedores.nombre,
         url_portal: row.proveedores.url_portal,
         precio_final: Number(row.precio_final),
