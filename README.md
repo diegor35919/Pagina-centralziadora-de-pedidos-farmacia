@@ -16,7 +16,7 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
  Gava (Odoo JSON-RPC)   │   (providers/) (pandas)  (upsert)   + Supabase Auth       resultados agrupados por producto
  Global Pharma (web)   ─┘
         ▲
-        └── GitHub Actions: lunes a sábado 07:17 y 15:17 (Chile)
+        └── GitHub Actions, lanzado por Supabase pg_cron: lunes a sábado 07:17 y 15:17 (Chile)
             · Mediven, Provefarma y Gava en servidores de GitHub
             · Global Pharma en el runner del PC de la farmacia (Cloudflare bloquea IPs de GitHub)
 ```
@@ -40,7 +40,7 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
 | `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
 | `pedidos`, `pedido_items`, `pedido_lineas` | Lista de pedido compartida: el borrador (un solo pedido abierto), sus productos y, al marcarlo como pedido, la foto final por proveedor |
 
-Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `007…` (ejecutar en orden en el SQL Editor de Supabase).
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `008…` (ejecutar en orden en el SQL Editor de Supabase).
 
 ### Seguridad
 
@@ -98,6 +98,16 @@ Bajo el encabezado aparece un aviso si un proveedor se saltó la última corrida
    SELECT id, 'Nombre' FROM auth.users WHERE email = 'correo@ejemplo.cl';
    ```
 Para quitar el acceso: `DELETE FROM usuarios_farmacia WHERE user_id = (SELECT id FROM auth.users WHERE email = '…');`
+
+### Programación del ETL
+El cron de GitHub Actions no disparaba las corridas programadas, así que las lanza **Supabase** (`pg_cron` + `pg_net`, `sql/migrations/008_cron_etl_supabase.sql`): lunes a sábado a las 10:17 y 18:17 UTC llama a la API de GitHub para iniciar el workflow.
+- Necesita un token de GitHub *fine-grained* con acceso solo a este repositorio y permiso **Actions: Read and write**, guardado en Vault:
+  ```sql
+  SELECT vault.create_secret('<token>', 'github_etl_token');
+  ```
+- Para cambiarlo cuando venza: `SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'github_etl_token'), '<token nuevo>');`
+- Probar a mano: `SELECT lanzar_etl('gava');` y revisar que aparezca la corrida en Actions. La respuesta de GitHub queda en `net._http_response` (204 = aceptada).
+- Ver las tareas y sus últimas ejecuciones: `SELECT * FROM cron.job;` y `SELECT * FROM cron.job_run_details ORDER BY start_time DESC LIMIT 10;`
 
 ### Ver o lanzar el ETL
 - GitHub → **Actions → ETL Scrapers Cron**: historial, logs en vivo y **Run workflow** para lanzarlo a mano (todos o un proveedor).

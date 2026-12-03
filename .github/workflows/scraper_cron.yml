@@ -1,11 +1,6 @@
 name: ETL Scrapers Cron
 
 on:
-  schedule:
-    # 10:17 UTC = 07:17 hora de Chile (lunes a sábado). Minuto distinto de :00 porque GitHub atrasa o descarta las corridas en punto.
-    - cron: '17 10 * * 1-6'
-    # 18:17 UTC = 15:17 hora de Chile (lunes a sábado)
-    - cron: '17 18 * * 1-6'
   workflow_dispatch:
     inputs:
       provider:
