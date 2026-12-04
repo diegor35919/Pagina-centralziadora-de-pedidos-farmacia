@@ -3,17 +3,16 @@
 import argparse
 
 import pytest
-from main import PROVIDERS, _has_credentials, _parse_providers
+from main import FUERA_DE_ALL, PROVIDERS, _has_credentials, _parse_providers
 
 
-def test_all_devuelve_todos_en_orden():
-    assert _parse_providers("all") == list(PROVIDERS)
+def test_all_devuelve_todos_en_orden_salvo_los_de_respaldo():
+    assert _parse_providers("all") == [k for k in PROVIDERS if k not in FUERA_DE_ALL]
+    assert "global_pharma_portal" not in _parse_providers("all")
 
 
-def test_global_pharma_corre_despues_de_mediven_y_provefarma():
-    orden = list(PROVIDERS)
-    assert orden.index("global_pharma") > orden.index("mediven")
-    assert orden.index("global_pharma") > orden.index("provefarma")
+def test_portal_de_global_pharma_se_puede_pedir_explicitamente():
+    assert _parse_providers("global_pharma_portal") == ["global_pharma_portal"]
 
 
 def test_varios_separados_por_coma():

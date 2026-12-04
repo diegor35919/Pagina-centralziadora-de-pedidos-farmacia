@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { obtenerEstadoProveedores } from "@/app/actions";
-import { proveedorAtrasado } from "@/lib/actualizacion";
+import { proveedorAtrasadoSegun } from "@/lib/actualizacion";
 import { parseFechaUTC } from "@/lib/fechas";
 import { formatFechaCompleta, formatHace } from "@/lib/formato";
 
@@ -12,7 +12,11 @@ export async function AvisoProveedores() {
   const atrasados = res.data.filter(
     (p) =>
       p.productos > 0 &&
-      proveedorAtrasado(p.ultima_actualizacion ? parseFechaUTC(p.ultima_actualizacion) : null, ahora)
+      proveedorAtrasadoSegun(
+        p.nombre,
+        p.ultima_actualizacion ? parseFechaUTC(p.ultima_actualizacion) : null,
+        ahora
+      )
   );
   if (atrasados.length === 0) return null;
 

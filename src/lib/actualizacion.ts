@@ -22,3 +22,12 @@ export function proveedorAtrasado(ultima: Date | null, ahora: Date): boolean {
   const esperada = ultimaEjecucionEsperada(ahora);
   return esperada !== null && ultima.getTime() < esperada.getTime();
 }
+
+export const HORAS_MAXIMAS_POR_PROVEEDOR: Record<string, number> = { "Global Pharma": 48 };
+
+export function proveedorAtrasadoSegun(nombre: string, ultima: Date | null, ahora: Date): boolean {
+  const horas = HORAS_MAXIMAS_POR_PROVEEDOR[nombre];
+  if (horas === undefined) return proveedorAtrasado(ultima, ahora);
+  if (!ultima || Number.isNaN(ultima.getTime())) return true;
+  return ahora.getTime() - ultima.getTime() > horas * 3_600_000;
+}
