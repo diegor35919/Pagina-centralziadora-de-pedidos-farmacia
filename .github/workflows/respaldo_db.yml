@@ -1,0 +1,59 @@
+name: Respaldo de la base
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: respaldo-db
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    name: Volcar, verificar y cifrar la base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Volcar el esquema public
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Falta el secreto SUPABASE_DB_URL"
+            exit 1
+          fi
+          docker run --rm -e DB_URL="$SUPABASE_DB_URL" postgres:17 \
+            sh -c 'pg_dump "$DB_URL" --schema=public --no-owner --no-privileges --format=custom' > respaldo.dump
+
+      - name: Verificar el respaldo
+        run: |
+          test -s respaldo.dump
+          docker run --rm -v "$PWD:/r" postgres:17 pg_restore --list /r/respaldo.dump > contenido.txt
+          for tabla in productos proveedores producto_proveedor usuarios_farmacia pedidos pedido_items pedido_lineas; do
+            grep -q "TABLE DATA public $tabla " contenido.txt || { echo "::error::Falta la tabla $tabla en el respaldo"; exit 1; }
+          done
+          echo "Tamaño: $(du -h respaldo.dump | cut -f1)"
+
+      - name: Cifrar
+        env:
+          CLAVE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$CLAVE" ]; then
+            echo "::error::Falta el secreto BACKUP_PASSPHRASE"
+            exit 1
+          fi
+          NOMBRE="respaldo-$(date -u +%Y-%m-%d_%H%M).dump.gpg"
+          printf '%s' "$CLAVE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "$NOMBRE" respaldo.dump
+          rm -f respaldo.dump
+          echo "ARCHIVO=$NOMBRE" >> "$GITHUB_ENV"
+
+      - name: Guardar como artifact (30 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVO }}
+          path: ${{ env.ARCHIVO }}
+          retention-days: 30
+          if-no-files-found: error

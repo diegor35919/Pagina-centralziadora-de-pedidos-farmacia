@@ -40,7 +40,7 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
 | `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
 | `pedidos`, `pedido_items`, `pedido_lineas` | Lista de pedido compartida: el borrador (un solo pedido abierto), sus productos y, al marcarlo como pedido, la foto final por proveedor |
 
-Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `008…` (ejecutar en orden en el SQL Editor de Supabase).
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `009…` (ejecutar en orden en el SQL Editor de Supabase).
 
 ### Seguridad
 
@@ -90,14 +90,23 @@ Bajo el encabezado aparece un aviso si un proveedor se saltó la última corrida
 
 ## Operación diaria
 
-### Agregar un usuario de la farmacia
-1. Supabase → **Authentication → Users → Add user** (marcar *Auto Confirm User*).
-2. Supabase → **SQL Editor**:
-   ```sql
-   INSERT INTO usuarios_farmacia (user_id, nombre)
-   SELECT id, 'Nombre' FROM auth.users WHERE email = 'correo@ejemplo.cl';
-   ```
-Para quitar el acceso: `DELETE FROM usuarios_farmacia WHERE user_id = (SELECT id FROM auth.users WHERE email = '…');`
+### Usuarios y condiciones de despacho
+Los administradores ven **Administración** (`/admin`) en el encabezado:
+- **Usuarios:** cambiar nombre y rol (administrador o usuario) y quitar acceso. Siempre queda al menos un administrador y nadie se quita el acceso a sí mismo.
+- **Dar acceso:** con el correo de la persona. Si ya tiene cuenta, el acceso es inmediato; si no, queda invitada y lo obtiene automáticamente cuando se crea su cuenta en Supabase → **Authentication → Users → Add user** (marcar *Auto Confirm User*).
+- **Despacho y pedido mínimo por proveedor:** el pedido suma el despacho, avisa cuánto falta para el despacho gratis o el mínimo, y mueve productos sueltos a un proveedor que ya está en el pedido cuando el despacho cuesta más que la diferencia de precio (nunca los elegidos a mano).
+
+Los usuarios que existían antes de la migración 009 quedan como administradores.
+
+### Respaldo diario de la base
+Supabase (`pg_cron`, migración 009) lanza todos los días a las 07:00 UTC el workflow **Respaldo de la base** (`.github/workflows/respaldo_db.yml`): vuelca el esquema `public`, verifica que estén las tablas principales, lo cifra con AES-256 y lo guarda como artifact por 30 días.
+- Secretos de GitHub: `SUPABASE_DB_URL` (Supabase → **Connect → Session pooler**, la URI con la contraseña de la base) y `BACKUP_PASSPHRASE` (clave para cifrar; guárdala también fuera de GitHub, sin ella el respaldo no se puede abrir).
+- Restaurar: descargar el artifact desde la corrida en Actions y luego
+  ```bash
+  gpg --decrypt respaldo-AAAA-MM-DD_HHMM.dump.gpg > respaldo.dump
+  pg_restore --clean --if-exists --no-owner --no-privileges --dbname "$SUPABASE_DB_URL" respaldo.dump
+  ```
+  Las cuentas de usuario viven en Supabase Auth y no se incluyen: al restaurar en un proyecto nuevo hay que crearlas de nuevo.
 
 ### Programación del ETL
 El cron de GitHub Actions no disparaba las corridas programadas, así que las lanza **Supabase** (`pg_cron` + `pg_net`, `sql/migrations/008_cron_etl_supabase.sql`): lunes a sábado a las 10:17 y 18:17 UTC llama a la API de GitHub para iniciar el workflow.

@@ -1,6 +1,6 @@
 import { HORAS_DESACTUALIZADO, horasDesde, stockConocido } from "./formato";
 import { aplicarEnVivo, type ConEnVivo } from "./ofertas";
-import type { ItemPedido, OfertaPedido, ResultadoStockEnVivo } from "../types";
+import type { CondicionProveedor, ItemPedido, OfertaPedido, ResultadoStockEnVivo } from "../types";
 
 export const CANTIDAD_MAXIMA = 9999;
 export const MAX_ITEMS_PEDIDO = 150;
@@ -26,6 +26,7 @@ export interface LineaReparto {
   fijadoSinStock: boolean;
   fijadoNoDisponible: boolean;
   variacionPrecio: number | null;
+  consolidado: boolean;
   ofertas: Oferta[];
 }
 
@@ -46,12 +47,17 @@ export interface GrupoProveedor {
   lineas: LineaReparto[];
   total: number;
   unidades: number;
+  despacho: number;
+  faltaParaDespachoGratis: number | null;
+  faltaParaMinimo: number | null;
 }
 
 export interface Reparto {
   grupos: GrupoProveedor[];
   pendientes: PendienteReparto[];
   total: number;
+  despacho: number;
+  totalConDespacho: number;
   ahorro: number;
 }
 
@@ -62,6 +68,78 @@ interface Asignacion {
   faltante: number;
   fijado: boolean;
   fijadoNoDisponible: boolean;
+  consolidado: boolean;
+}
+
+export function costoDespacho(total: number, condicion: CondicionProveedor | undefined): number {
+  if (!condicion || total <= 0) return 0;
+  if (condicion.despacho_gratis_desde !== null && total >= condicion.despacho_gratis_desde) return 0;
+  return condicion.costo_despacho;
+}
+
+function totalesPorProveedor(asignaciones: Asignacion[]): Map<number, number> {
+  const totales = new Map<number, number>();
+  for (const a of asignaciones) {
+    for (const { oferta, cantidad } of a.partes) {
+      totales.set(oferta.id_proveedor, (totales.get(oferta.id_proveedor) ?? 0) + oferta.precio_final * cantidad);
+    }
+  }
+  return totales;
+}
+
+function costoConDespacho(asignaciones: Asignacion[], condiciones: Map<number, CondicionProveedor>): number {
+  let costo = 0;
+  for (const [proveedor, total] of totalesPorProveedor(asignaciones)) {
+    costo += total + costoDespacho(total, condiciones.get(proveedor));
+  }
+  return costo;
+}
+
+function consolidar(asignaciones: Asignacion[], condiciones: Map<number, CondicionProveedor>): Asignacion[] {
+  let actuales = asignaciones;
+  for (let vuelta = 0; vuelta < 10; vuelta++) {
+    const totales = totalesPorProveedor(actuales);
+    const costoActual = costoConDespacho(actuales, condiciones);
+    let mejor: { propuesta: Asignacion[]; costo: number; obligatorio: boolean } | null = null;
+
+    for (const [proveedor, total] of totales) {
+      const enProveedor = actuales.filter((a) => a.partes.some((p) => p.oferta.id_proveedor === proveedor));
+      if (enProveedor.some((a) => a.fijado || a.partes.length !== 1)) continue;
+      const destinos = new Set([...totales.keys()].filter((p) => p !== proveedor));
+      if (destinos.size === 0) continue;
+
+      let posible = true;
+      const propuesta = actuales.map((a) => {
+        if (!enProveedor.includes(a)) return a;
+        const cantidad = a.partes[0].cantidad;
+        const destino = a.ofertas
+          .filter((o) => destinos.has(o.id_proveedor) && alcanza(o, cantidad) && tieneStock(o))
+          .sort((x, y) => x.precio_final - y.precio_final)[0];
+        if (!destino) {
+          posible = false;
+          return a;
+        }
+        return { ...a, partes: [{ oferta: destino, cantidad }], consolidado: true };
+      });
+      if (!posible) continue;
+
+      const condicion = condiciones.get(proveedor);
+      const obligatorio = condicion !== undefined && total < condicion.pedido_minimo;
+      const costo = costoConDespacho(propuesta, condiciones);
+      if (!obligatorio && costo >= costoActual - 1) continue;
+      if (
+        !mejor ||
+        (obligatorio && !mejor.obligatorio) ||
+        (obligatorio === mejor.obligatorio && costo < mejor.costo)
+      ) {
+        mejor = { propuesta, costo, obligatorio };
+      }
+    }
+
+    if (!mejor) break;
+    actuales = mejor.propuesta;
+  }
+  return actuales;
 }
 
 function alcanza(oferta: Oferta, cantidad: number): boolean {
@@ -85,7 +163,7 @@ function candidatos(ofertas: Oferta[], usados: Map<string, number>): Oferta[] {
 }
 
 function asignar(item: ItemPedido, ofertas: Oferta[], usados: Map<string, number>): Asignacion {
-  const base = { item, ofertas, fijado: false, fijadoNoDisponible: false };
+  const base = { item, ofertas, fijado: false, fijadoNoDisponible: false, consolidado: false };
 
   if (item.id_proveedor_fijado !== null) {
     const fijada = ofertas.find((o) => o.id_proveedor === item.id_proveedor_fijado);
@@ -122,8 +200,10 @@ function asignarTodo(
 
 export function repartirPedido(
   items: ItemPedido[],
-  enVivo?: Record<string, ResultadoStockEnVivo>
+  enVivo?: Record<string, ResultadoStockEnVivo>,
+  condiciones: CondicionProveedor[] = []
 ): Reparto {
+  const porProveedor = new Map(condiciones.map((c) => [c.id_proveedor, c]));
   const ofertasPorItem = items.map((item) => aplicarEnVivo(item.barcode, item.ofertas, enVivo));
 
   const usados = new Map<string, number>();
@@ -132,7 +212,7 @@ export function repartirPedido(
       usados.set(oferta.nombre_proveedor, (usados.get(oferta.nombre_proveedor) ?? 0) + 1);
     }
   }
-  const asignaciones = asignarTodo(items, ofertasPorItem, usados);
+  const asignaciones = consolidar(asignarTodo(items, ofertasPorItem, usados), porProveedor);
 
   const grupos = new Map<string, GrupoProveedor>();
   const pendientes: PendienteReparto[] = [];
@@ -167,6 +247,7 @@ export function repartirPedido(
         fijadoSinStock: a.fijado && !alcanza(oferta, cantidad),
         fijadoNoDisponible: a.fijadoNoDisponible,
         variacionPrecio: variacion !== null && Math.abs(variacion) >= 1 ? variacion : null,
+        consolidado: a.consolidado,
         ofertas: a.ofertas,
       };
       const grupo = grupos.get(oferta.nombre_proveedor) ?? {
@@ -176,6 +257,9 @@ export function repartirPedido(
         lineas: [],
         total: 0,
         unidades: 0,
+        despacho: 0,
+        faltaParaDespachoGratis: null,
+        faltaParaMinimo: null,
       };
       grupo.lineas.push(linea);
       grupo.total += subtotal;
@@ -197,16 +281,31 @@ export function repartirPedido(
   }
 
   const ordenados = [...grupos.values()]
-    .map((g) => ({
-      ...g,
-      lineas: g.lineas.sort((x, y) => x.nombre.localeCompare(y.nombre, "es")),
-    }))
+    .map((g) => {
+      const condicion = porProveedor.get(g.idProveedor);
+      const despacho = costoDespacho(g.total, condicion);
+      return {
+        ...g,
+        lineas: g.lineas.sort((x, y) => x.nombre.localeCompare(y.nombre, "es")),
+        despacho,
+        faltaParaDespachoGratis:
+          despacho > 0 && condicion?.despacho_gratis_desde != null ? condicion.despacho_gratis_desde - g.total : null,
+        faltaParaMinimo:
+          condicion && condicion.pedido_minimo > 0 && g.total < condicion.pedido_minimo
+            ? condicion.pedido_minimo - g.total
+            : null,
+      };
+    })
     .sort((x, y) => y.total - x.total);
 
+  const total = ordenados.reduce((s, g) => s + g.total, 0);
+  const despacho = ordenados.reduce((s, g) => s + g.despacho, 0);
   return {
     grupos: ordenados,
     pendientes: pendientes.sort((x, y) => x.nombre.localeCompare(y.nombre, "es")),
-    total: ordenados.reduce((s, g) => s + g.total, 0),
+    total,
+    despacho,
+    totalConDespacho: total + despacho,
     ahorro,
   };
 }

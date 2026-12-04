@@ -7,6 +7,7 @@ import { CANTIDAD_MAXIMA, MAX_ITEMS_PEDIDO } from "@/lib/pedido";
 import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
 import type {
   ActionResponse,
+  CondicionProveedor,
   ItemPedido,
   LineaPedidoCerrado,
   OfertaPedido,
@@ -60,14 +61,30 @@ interface FilaOferta {
   proveedores: { nombre: string; url_portal: string | null } | null;
 }
 
+async function leerCondiciones(supabase: Supabase): Promise<CondicionProveedor[]> {
+  const { data, error } = await supabase
+    .from("proveedor_condiciones")
+    .select("id_proveedor, costo_despacho, despacho_gratis_desde, pedido_minimo");
+  if (error) {
+    console.warn("[Pedido] proveedor_condiciones no disponible:", error.message);
+    return [];
+  }
+  return (data ?? []).map((c) => ({
+    id_proveedor: c.id_proveedor,
+    costo_despacho: Number(c.costo_despacho),
+    despacho_gratis_desde: c.despacho_gratis_desde === null ? null : Number(c.despacho_gratis_desde),
+    pedido_minimo: Number(c.pedido_minimo),
+  }));
+}
+
 export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorrador>> {
   try {
     const auth = await obtenerUsuarioAutorizado();
     if (!auth.ok) return { success: false, error: auth.error };
     const { supabase } = auth;
 
-    const id = await idBorrador(supabase);
-    if (id === null) return { success: true, data: { id: null, items: [] } };
+    const [id, condiciones] = await Promise.all([idBorrador(supabase), leerCondiciones(supabase)]);
+    if (id === null) return { success: true, data: { id: null, items: [], condiciones } };
 
     const { data: filas, error } = await supabase
       .from("pedido_items")
@@ -76,7 +93,7 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
       .order("agregado_en");
     if (error) throw error;
     const items = (filas ?? []) as unknown as FilaItem[];
-    if (items.length === 0) return { success: true, data: { id, items: [] } };
+    if (items.length === 0) return { success: true, data: { id, items: [], condiciones } };
 
     const { data: ofertas, error: errorOfertas } = await supabase
       .from("producto_proveedor")
@@ -110,7 +127,7 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
       precio_al_agregar: i.precio_al_agregar === null ? null : Number(i.precio_al_agregar),
       ofertas: porBarcode.get(i.barcode) ?? [],
     }));
-    return { success: true, data: { id, items: data } };
+    return { success: true, data: { id, items: data, condiciones } };
   } catch (err) {
     console.error("[Pedido] Error leyendo el borrador:", err);
     return { success: false, error: "No se pudo cargar el pedido." };

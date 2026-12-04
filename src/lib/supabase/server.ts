@@ -53,6 +53,8 @@ export async function obtenerUsuarioAutorizado(): Promise<
       ok: true;
       supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
       email: string;
+      userId: string;
+      esAdmin: boolean;
     }
   | { ok: false; error: string }
 > {
@@ -71,7 +73,7 @@ export async function obtenerUsuarioAutorizado(): Promise<
 
   const { data: fila } = await supabase
     .from("usuarios_farmacia")
-    .select("user_id")
+    .select("*")
     .eq("user_id", user.id)
     .maybeSingle();
   if (!fila) {
@@ -82,5 +84,11 @@ export async function obtenerUsuarioAutorizado(): Promise<
     };
   }
 
-  return { ok: true, supabase, email: user.email ?? "" };
+  return {
+    ok: true,
+    supabase,
+    email: user.email ?? "",
+    userId: user.id,
+    esAdmin: (fila as { rol?: string }).rol === "admin",
+  };
 }

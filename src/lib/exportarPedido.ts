@@ -26,6 +26,7 @@ export interface PedidoExportable {
   grupos: GrupoExportable[];
   pendientes?: PendienteExportable[];
   ahorro?: number;
+  despacho?: number;
 }
 
 const FORMATO_CLP = '"$"#,##0';
@@ -95,6 +96,24 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
       { value: total, type: Number, format: FORMATO_CLP, fontWeight: "bold" },
     ],
   ];
+  if (pedido.despacho && pedido.despacho > 0) {
+    resumen.push(
+      [
+        { value: "Despacho estimado" },
+        null,
+        null,
+        null,
+        { value: pedido.despacho, type: Number, format: FORMATO_CLP },
+      ],
+      [
+        { value: "Total con despacho", fontWeight: "bold" },
+        null,
+        null,
+        null,
+        { value: total + pedido.despacho, type: Number, format: FORMATO_CLP, fontWeight: "bold" },
+      ]
+    );
+  }
   if (pedido.ahorro && pedido.ahorro > 0) {
     resumen.push([
       { value: "Ahorro vs. el más caro" },

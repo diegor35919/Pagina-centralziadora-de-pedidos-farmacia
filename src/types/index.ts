@@ -97,9 +97,17 @@ export interface ItemPedido {
   ofertas: OfertaPedido[];
 }
 
+export interface CondicionProveedor {
+  id_proveedor: number;
+  costo_despacho: number;
+  despacho_gratis_desde: number | null;
+  pedido_minimo: number;
+}
+
 export interface PedidoBorrador {
   id: number | null;
   items: ItemPedido[];
+  condiciones: CondicionProveedor[];
 }
 
 export interface ProductoResuelto {

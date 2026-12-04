@@ -28,6 +28,19 @@ async function UsuarioActual() {
   );
 }
 
+async function EnlaceAdmin() {
+  const auth = await obtenerUsuarioAutorizado();
+  if (!auth.ok || !auth.esAdmin) return null;
+  return (
+    <Link
+      href="/admin"
+      className="hidden sm:inline rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+    >
+      Administración
+    </Link>
+  );
+}
+
 export function Encabezado() {
   return (
     <>
@@ -63,6 +76,9 @@ export function Encabezado() {
           <div className="flex items-center gap-2 sm:gap-3">
             <Suspense fallback={null}>
               <UsuarioActual />
+            </Suspense>
+            <Suspense fallback={null}>
+              <EnlaceAdmin />
             </Suspense>
             <Link
               href="/pedidos"

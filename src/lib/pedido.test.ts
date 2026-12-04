@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { repartirPedido } from "./pedido";
-import type { ItemPedido, OfertaPedido, ResultadoStockEnVivo } from "../types";
+import type { CondicionProveedor, ItemPedido, OfertaPedido, ResultadoStockEnVivo } from "../types";
 
 const ahora = new Date().toISOString();
 const haceDosDias = new Date(Date.now() - 50 * 3_600_000).toISOString();
@@ -159,5 +159,83 @@ describe("repartirPedido", () => {
       ["Gava", "Provefarma"]
     );
     assert.equal(r.total, 600);
+  });
+});
+
+describe("repartirPedido con despacho", () => {
+  const condicion = (
+    id: number,
+    costo: number,
+    gratisDesde: number | null = null,
+    minimo = 0
+  ): CondicionProveedor => ({
+    id_proveedor: id,
+    costo_despacho: costo,
+    despacho_gratis_desde: gratisDesde,
+    pedido_minimo: minimo,
+  });
+
+  const base = () => [
+    item("P1", 100, [oferta(3, "Provefarma", 500, 1000), oferta(4, "Gava", 520, 1000)]),
+    item("P2", 1, [oferta(4, "Gava", 900, 10), oferta(3, "Provefarma", 1000, 10)]),
+  ];
+
+  it("mueve un producto suelto si el despacho cuesta más que la diferencia", () => {
+    const r = repartirPedido(base(), undefined, [condicion(4, 3000), condicion(3, 3000, 40000)]);
+    assert.deepEqual(
+      r.grupos.map((g) => g.proveedor),
+      ["Provefarma"]
+    );
+    const movida = r.grupos[0].lineas.find((l) => l.barcode === "P2");
+    assert.equal(movida?.consolidado, true);
+    assert.equal(r.despacho, 0);
+    assert.equal(r.totalConDespacho, 51000);
+  });
+
+  it("no mueve si el despacho es más barato que la diferencia de precio", () => {
+    const r = repartirPedido(base(), undefined, [condicion(4, 50), condicion(3, 50, 40000)]);
+    assert.equal(r.grupos.length, 2);
+    assert.equal(r.despacho, 50);
+  });
+
+  it("sin condiciones no cambia el reparto", () => {
+    const r = repartirPedido(base());
+    assert.equal(r.grupos.length, 2);
+    assert.equal(r.despacho, 0);
+  });
+
+  it("mueve lo que no llega al pedido mínimo aunque salga más caro", () => {
+    const r = repartirPedido(base(), undefined, [condicion(4, 0, null, 10000)]);
+    assert.deepEqual(
+      r.grupos.map((g) => g.proveedor),
+      ["Provefarma"]
+    );
+  });
+
+  it("no mueve productos elegidos a mano", () => {
+    const items = base();
+    items[1].id_proveedor_fijado = 4;
+    const r = repartirPedido(items, undefined, [condicion(4, 3000)]);
+    assert.equal(r.grupos.length, 2);
+  });
+
+  it("no mueve si el otro proveedor no tiene stock suficiente", () => {
+    const items = [
+      base()[0],
+      item("P2", 5, [oferta(4, "Gava", 900, 10), oferta(3, "Provefarma", 1000, 2)]),
+    ];
+    const r = repartirPedido(items, undefined, [condicion(4, 3000)]);
+    assert.equal(r.grupos.length, 2);
+  });
+
+  it("informa cuánto falta para despacho gratis y para el mínimo", () => {
+    const r = repartirPedido(
+      [item("Q", 2, [oferta(4, "Gava", 1000, 10)])],
+      undefined,
+      [condicion(4, 3000, 50000, 20000)]
+    );
+    assert.equal(r.grupos[0].despacho, 3000);
+    assert.equal(r.grupos[0].faltaParaDespachoGratis, 48000);
+    assert.equal(r.grupos[0].faltaParaMinimo, 18000);
   });
 });

@@ -69,6 +69,7 @@ function exportable(reparto: Reparto, fecha: Date): PedidoExportable {
     titulo: "Pedido por proveedor",
     fecha,
     ahorro: reparto.ahorro,
+    despacho: reparto.despacho,
     grupos: reparto.grupos.map(
       (g): GrupoExportable => ({
         proveedor: g.proveedor,
@@ -201,6 +202,7 @@ function EtiquetasLinea({ linea, verificando }: { linea: LineaReparto; verifican
         </Etiqueta>
       )}
       {linea.fijado && <Etiqueta tono="gris">elegido a mano</Etiqueta>}
+      {linea.consolidado && <Etiqueta tono="verde">agrupado para ahorrar despacho</Etiqueta>}
       {linea.fijadoSinStock && (
         <Etiqueta tono="rojo">
           {linea.stock <= 0 ? "⚠ sin stock" : `⚠ solo tiene ${linea.stock}`}
@@ -296,12 +298,14 @@ function FilaLinea({
 function TarjetaProveedor({
   grupo,
   variosProveedores,
+  conCondiciones,
   fijados,
   verificando,
   acciones,
 }: {
   grupo: GrupoProveedor;
   variosProveedores: boolean;
+  conCondiciones: boolean;
   fijados: Map<string, number | null>;
   verificando: boolean;
   acciones: Acciones;
@@ -333,11 +337,31 @@ function TarjetaProveedor({
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-lg font-extrabold text-slate-900">{formatPrecio(grupo.total)}</span>
+          <span className="text-right">
+            <span className="block text-lg font-extrabold text-slate-900">
+              {formatPrecio(grupo.total + grupo.despacho)}
+            </span>
+            {conCondiciones && (
+              <span className="block text-[11px] text-slate-500">
+                {grupo.despacho > 0 ? `incluye despacho ${formatPrecio(grupo.despacho)}` : "despacho gratis"}
+              </span>
+            )}
+          </span>
           <BotonCopiar texto={textoParaCopiar(copiable)} etiqueta={`lista de ${grupo.proveedor}`} rotulo="Copiar lista" />
         </div>
       </header>
-      {variosProveedores && grupo.lineas.length === 1 && (
+      {grupo.faltaParaMinimo !== null && (
+        <p className="border-b border-red-100 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">
+          No llega al pedido mínimo: faltan {formatPrecio(grupo.faltaParaMinimo)}. Agrega productos o muévelos a otro
+          proveedor.
+        </p>
+      )}
+      {grupo.faltaParaDespachoGratis !== null && grupo.faltaParaMinimo === null && (
+        <p className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+          Te faltan {formatPrecio(grupo.faltaParaDespachoGratis)} para el despacho gratis.
+        </p>
+      )}
+      {!conCondiciones && variosProveedores && grupo.lineas.length === 1 && (
         <p className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">
           Solo 1 producto en este proveedor. Si su despacho tiene costo, revisa si conviene moverlo a otro.
         </p>
@@ -496,7 +520,8 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
     .filter((p) => respuestas[p]?.clave !== clave || respuestas[p]?.ronda !== ronda);
   const sinPrimeraRespuesta = consultas.some((c) => !(c.proveedor in respuestas));
 
-  const reparto = repartirPedido(pedido.items, enVivo);
+  const reparto = repartirPedido(pedido.items, enVivo, pedido.condiciones);
+  const conCondiciones = new Set(pedido.condiciones.map((c) => c.id_proveedor));
   const fijados = useMemo(
     () => new Map(pedido.items.map((i) => [i.barcode, i.id_proveedor_fijado])),
     [pedido.items]
@@ -652,7 +677,10 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
         <>
           <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
             <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-              <span className="text-2xl font-extrabold text-slate-900">{formatPrecio(reparto.total)}</span>
+              <span className="text-2xl font-extrabold text-slate-900">{formatPrecio(reparto.totalConDespacho)}</span>
+              {reparto.despacho > 0 && (
+                <span className="text-sm text-slate-500">incluye {formatPrecio(reparto.despacho)} de despacho</span>
+              )}
               <span className="text-sm text-slate-500">
                 {pedido.items.length} producto{pedido.items.length !== 1 ? "s" : ""} · {reparto.grupos.length} proveedor
                 {reparto.grupos.length !== 1 ? "es" : ""}
@@ -728,6 +756,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
               key={grupo.proveedor}
               grupo={grupo}
               variosProveedores={reparto.grupos.length > 1}
+              conCondiciones={conCondiciones.has(grupo.idProveedor)}
               fijados={fijados}
               verificando={verificando.includes(grupo.proveedor)}
               acciones={acciones}
