@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { proveedorAtrasado, ultimaEjecucionEsperada } from "./actualizacion";
+import { proveedorAtrasado, proveedorAtrasadoSegun, ultimaEjecucionEsperada } from "./actualizacion";
 
 const utc = (iso: string) => new Date(`${iso}Z`);
 
@@ -37,5 +37,16 @@ describe("proveedorAtrasado", () => {
 
   it("marca sin fecha como atrasado", () => {
     assert.equal(proveedorAtrasado(null, utc("2026-12-02T15:00:00")), true);
+  });
+});
+
+describe("proveedorAtrasadoSegun", () => {
+  it("Global Pharma tiene 48 h de margen porque depende del correo diario", () => {
+    assert.equal(proveedorAtrasadoSegun("Global Pharma", utc("2026-12-02T01:00:00"), utc("2026-12-03T22:00:00")), false);
+    assert.equal(proveedorAtrasadoSegun("Global Pharma", utc("2026-12-01T20:00:00"), utc("2026-12-03T22:00:00")), true);
+  });
+
+  it("los demás siguen las corridas programadas", () => {
+    assert.equal(proveedorAtrasadoSegun("Mediven", utc("2026-12-01T18:10:00"), utc("2026-12-02T15:00:00")), true);
   });
 });

@@ -15,6 +15,7 @@ on:
           - provefarma
           - gava
           - midn
+          - global_pharma_portal
 
 # Evita que dos corridas escriban en Supabase al mismo tiempo.
 concurrency:
@@ -36,8 +37,8 @@ jobs:
   # 1. Proveedores que funcionan desde la nube de GitHub
   # ---------------------------------------------------------------------------
   etl-nube:
-    name: ETL en la nube (Mediven, Provefarma, Gava)
-    if: ${{ (inputs.provider || 'all') != 'global_pharma' }}
+    name: ETL en la nube (Mediven, Provefarma, Gava, Global Pharma)
+    if: ${{ (inputs.provider || 'all') != 'global_pharma_portal' }}
     runs-on: ubuntu-latest
     # Provefarma completo (~8.000 productos) tarda ~6 min.
     timeout-minutes: 30
@@ -57,9 +58,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r etl/requirements.txt
 
-      # Mediven, Provefarma y Gava usan APIs (requests): no hace falta Chromium
-      # aquí. Solo Global Pharma usa navegador, y corre en el runner local.
-
       - name: Ejecutar Pipeline ETL
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -70,8 +68,9 @@ jobs:
           PROVEFARMA_PASSWORD: ${{ secrets.PROVEFARMA_PASSWORD }}
           GAVA_USER: ${{ secrets.GAVA_USER }}
           GAVA_PASSWORD: ${{ secrets.GAVA_PASSWORD }}
+          GP_CORREO_USER: ${{ secrets.GP_CORREO_USER }}
+          GP_CORREO_APP_PASSWORD: ${{ secrets.GP_CORREO_APP_PASSWORD }}
         run: |
-          if [ "$PROVIDER" = "all" ]; then PROVIDER="mediven,provefarma,gava"; fi
           echo "Ejecutando ETL para: $PROVIDER"
           python -m etl.main --provider "$PROVIDER"
 
@@ -84,18 +83,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
 
-  # ---------------------------------------------------------------------------
-  # 2. Global Pharma: Cloudflare bloquea las IPs de GitHub Actions, así que corre
-  #    en un runner self-hosted (el PC de la farmacia, etiqueta "farmacia-local").
-  #    Va después de etl-nube porque resuelve sus EAN con los barcodes que
-  #    Mediven y Provefarma acaban de publicar.
-  #    Si el PC está apagado, el job queda en cola hasta que el runner se conecte
-  #    (GitHub lo cancela a las 24 h).
-  # ---------------------------------------------------------------------------
   etl-global-pharma:
-    name: ETL Global Pharma (runner local)
-    needs: etl-nube
-    if: ${{ always() && !cancelled() && contains(fromJSON('["all", "global_pharma"]'), inputs.provider || 'all') }}
+    name: ETL Global Pharma desde el portal (runner local)
+    if: ${{ inputs.provider == 'global_pharma_portal' }}
     runs-on: [self-hosted, linux, farmacia-local]
     # ~8 min de catálogo + ~6 min de búsqueda inversa EAN (GP_MAX_LOOKUPS=1000)
     timeout-minutes: 45
@@ -120,7 +110,7 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           GLOBAL_FARMA_GMAIL: ${{ secrets.GLOBAL_FARMA_GMAIL }}
           GLOBAL_FARMA_PASSWORD: ${{ secrets.GLOBAL_FARMA_PASSWORD }}
-        run: python -m etl.main --provider global_pharma
+        run: python -m etl.main --provider global_pharma_portal
 
       - name: Subir capturas de diagnóstico de Global Pharma
         if: always()

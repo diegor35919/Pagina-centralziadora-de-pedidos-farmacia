@@ -29,27 +29,28 @@ from core.base_scraper import BaseScraper
 from core.database import get_supabase_client
 from providers import (
     GavaScraper,
+    GlobalPharmaCorreoScraper,
     GlobalPharmaScraper,
     MedivenScraper,
     MidnScraper,
     ProvefarmaScraper,
 )
 
-# Orden importante: Global Pharma resuelve sus EAN usando los barcodes que ya
-# publicaron los proveedores con EAN real (Mediven, Provefarma), por eso va después.
 PROVIDERS: dict[str, type[BaseScraper]] = {
     "mediven": MedivenScraper,
     "provefarma": ProvefarmaScraper,
-    "global_pharma": GlobalPharmaScraper,
+    "global_pharma": GlobalPharmaCorreoScraper,
     "gava": GavaScraper,
     "midn": MidnScraper,
+    "global_pharma_portal": GlobalPharmaScraper,
 }
+FUERA_DE_ALL = {"global_pharma_portal"}
 
 
 def _parse_providers(value: str) -> list[str]:
     keys = [k.strip() for k in value.split(",") if k.strip()]
     if keys == ["all"]:
-        return list(PROVIDERS)
+        return [k for k in PROVIDERS if k not in FUERA_DE_ALL]
     unknown = [k for k in keys if k not in PROVIDERS]
     if not keys or unknown:
         raise argparse.ArgumentTypeError(
@@ -141,7 +142,13 @@ async def run_orchestrator() -> int:
                     "items": len(df),
                     "status": "OK"
                     if len(df) > 0
-                    else ("FALLÓ" if _has_credentials(scraper_instance) else "OMITIDO"),
+                    else (
+                        "SIN NOVEDADES"
+                        if getattr(scraper_instance, "sin_novedades", False)
+                        else (
+                            "FALLÓ" if _has_credentials(scraper_instance) else "OMITIDO"
+                        )
+                    ),
                     "time_sec": round(elapsed, 2),
                 }
             )
@@ -179,7 +186,7 @@ async def run_orchestrator() -> int:
     failed = [
         r["provider"]
         for r in summary_results
-        if r["status"] != "OK" and r["status"] != "OMITIDO"
+        if r["status"] not in ("OK", "OMITIDO", "SIN NOVEDADES")
     ]
     if failed:
         print(f"[Orquestador] ❌ Proveedores con fallo: {', '.join(failed)}")

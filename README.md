@@ -14,11 +14,11 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
  Mediven (API v4)      ─┐                                                           Vercel · login obligatorio
  Provefarma (Salesforce)├─► extraer → normalizar → cargar ─► PostgreSQL + RLS ◄──  búsqueda por nombre o EAN,
  Gava (Odoo JSON-RPC)   │   (providers/) (pandas)  (upsert)   + Supabase Auth       resultados agrupados por producto
- Global Pharma (web)   ─┘
+ Global Pharma (correo)─┘
         ▲
         └── GitHub Actions, lanzado por Supabase pg_cron: lunes a sábado 07:17 y 15:17 (Chile)
-            · Mediven, Provefarma y Gava en servidores de GitHub
-            · Global Pharma en el runner del PC de la farmacia (Cloudflare bloquea IPs de GitHub)
+            · Todos en servidores de GitHub
+            · Global Pharma además cada 2 h (09:17–23:17): carga el Excel diario solo si llegó uno nuevo
 ```
 
 | Capa | Tecnología |
@@ -40,7 +40,7 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
 | `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
 | `pedidos`, `pedido_items`, `pedido_lineas` | Lista de pedido compartida: el borrador (un solo pedido abierto), sus productos y, al marcarlo como pedido, la foto final por proveedor |
 
-Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `008…` (ejecutar en orden en el SQL Editor de Supabase).
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `009…` (ejecutar en orden en el SQL Editor de Supabase).
 
 ### Seguridad
 
@@ -57,7 +57,8 @@ Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `008…` (eje
 |---|---|---|---|
 | **Mediven** | API del portal v4 (`B2BAuthService.Login` → JWT → `B2BService/GetInventario`) | GitHub | Precios del cliente con descuento. No informa stock: se guarda 100 = "Disponible" |
 | **Provefarma** | API Salesforce Commerce (login → categorías → productos → precios) | GitHub | Todas las categorías. Solo el estado `VIGENT` se puede pedir: `NOCOMP`, `NOCOMI`, etc. se guardan con stock 0 aunque informen unidades. **Stock en vivo** en la web |
-| **Global Pharma** | Playwright (login + selección de empresa) y API interna | **Runner local** | Sin EAN en el catálogo: se resuelve buscando en el portal cada EAN conocido (búsqueda inversa) |
+| **Global Pharma** | Excel diario del correo *"LISTA DE PRECIOS ACTUALIZADA GLOBAL PHARMA"* (IMAP, solo lectura) | GitHub | EAN, stock sumado por lotes y **precio final B2B** (con bonificaciones). Solo acepta correos de `@global-pharma.cl` y no carga si el Excel trae menos de 1.000 productos. Respaldo manual: `global_pharma_portal` (Playwright en el runner local) |
+| Global Pharma (portal, respaldo) | Playwright (login + selección de empresa) y API interna | **Runner local** | Sin EAN en el catálogo: se resuelve buscando en el portal cada EAN conocido (búsqueda inversa) |
 | **Gava** | API JSON-RPC de Odoo 18 (login → `product.product` con EAN → `/website_sale/get_combination_info` por producto) | GitHub | Precio de cliente (el de la tienda) y stock disponible (`free_qty`). ~3.000 productos en ~2 min, 6 consultas en paralelo |
 | MIDN (Droguería Ñuñoa) | Desactivado | — | Cuenta de empresa bloqueada y login con reCAPTCHA: no intenta iniciar sesión. Pedir a la droguería un catálogo exportable |
 
@@ -66,7 +67,13 @@ Cada proveedor es una clase en `etl/providers/` que hereda de `core/base_scraper
 ### Stock en vivo
 Al mostrar resultados, la web consulta en paralelo, y por separado, los portales de **Provefarma** y **Gava** (`verificarStockEnVivo` en `src/app/actions.ts` → `src/lib/provefarma.ts` y `src/lib/gava.ts`). Reemplaza su stock y precio por los actuales, marcados como **● en vivo**, y cada fila se actualiza apenas responde su proveedor. Las ofertas sin stock van al final y no compiten por "Mejor precio".
 - Tope de tiempo: 4 s para Provefarma y 6 s para Gava, que consulta producto por producto (~0,5 s en una búsqueda normal, ~3 s con 60 productos). Si un proveedor falla, se demora o no tiene credenciales, se muestran los datos del ETL sin avisos al usuario. El motivo queda en Vercel → Logs (buscar `[Stock en vivo]`).
-- Mediven no informa stock en su API, y Global Pharma bloquea las IPs de servidores (Cloudflare), así que esos dos siguen con los datos del ETL.
+- Mediven no informa stock en su API, y Global Pharma se carga desde su Excel diario, así que esos dos siguen con los datos del ETL. El aviso de desactualizado le da a Global Pharma 48 h de margen porque el correo llega a horas variables.
+
+### Global Pharma por correo
+1. Una cuenta de Gmail dedicada (con verificación en 2 pasos) y una **contraseña de aplicación**.
+2. En el Gmail de la farmacia, un filtro que reenvía a esa cuenta los correos de `global-pharma.cl` con asunto *"LISTA DE PRECIOS ACTUALIZADA GLOBAL PHARMA"*.
+3. Secretos de GitHub: `GP_CORREO_USER` (la cuenta dedicada) y `GP_CORREO_APP_PASSWORD`.
+4. `sql/migrations/009_global_pharma_correo.sql` programa la revisión cada 2 horas. Si no hay correo nuevo, la corrida termina como *SIN NOVEDADES* (no es error).
 
 ### Lista de pedido
 Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** la lista se reparte sola por proveedor (`repartirPedido` en `src/lib/pedido.ts`), con el stock en vivo de Provefarma y Gava:
@@ -114,9 +121,8 @@ El cron de GitHub Actions no disparaba las corridas programadas, así que las la
 - Si un proveedor con credenciales no trae datos, la corrida queda en **rojo** y GitHub avisa por correo.
 - Si falla el login de Global Pharma, la corrida guarda una captura y el HTML de la página como artifact (`scraper-debug-…`).
 
-### Runner local (Global Pharma)
-El PC de la farmacia está registrado como runner `farmacia-pc` (etiqueta `farmacia-local`) y corre como servicio de systemd.
-- **Tiene que estar prendido a las 07:17 y 15:17.** Si está apagado, el job queda en cola y GitHub lo cancela a las 24 h.
+### Runner local (respaldo de Global Pharma por el portal)
+Solo se usa si se lanza a mano **Run workflow → `global_pharma_portal`**, por ejemplo si Global Pharma deja de enviar el correo. El PC de la farmacia está registrado como runner `farmacia-pc` (etiqueta `farmacia-local`) y corre como servicio de systemd; tiene que estar prendido mientras corre.
 - Estado: `sudo systemctl status 'actions.runner.*'` o GitHub → Settings → Actions → Runners.
 - Reiniciar: `cd ~/actions-runner && sudo ./svc.sh stop && sudo ./svc.sh start`.
 
@@ -124,7 +130,7 @@ El PC de la farmacia está registrado como runner `farmacia-pc` (etiqueta `farma
 Actualizar el valor en `etl/.env` (local) **y** en GitHub → Settings → Secrets and variables → Actions (o `gh secret set NOMBRE`).
 
 ### Si los precios se ven viejos
-La web marca en ámbar (⚠) todo precio con más de 24 h. Revisar en Actions la última corrida de ese proveedor y, para Global Pharma, que el PC y el runner estén encendidos.
+La web marca en ámbar (⚠) todo precio con más de 24 h. Revisar en Actions la última corrida de ese proveedor y, para Global Pharma, que haya llegado el correo del día a la cuenta dedicada.
 
 ---
 
