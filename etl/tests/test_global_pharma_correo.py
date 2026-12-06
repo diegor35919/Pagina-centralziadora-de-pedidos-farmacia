@@ -157,6 +157,36 @@ def test_solo_acepta_el_dominio_de_global_pharma():
     assert not remitente_valido(correo(remitente="falso@gmail.com"), "global-pharma.cl")
 
 
+def test_acepta_reenvios_manuales_solo_de_direcciones_autorizadas():
+    reenvio = correo(remitente="Farmacia <farmaciasahorrabien@gmail.com>")
+    autorizados = frozenset({"farmaciasahorrabien@gmail.com"})
+    assert remitente_valido(reenvio, "global-pharma.cl", autorizados)
+    assert not remitente_valido(reenvio, "global-pharma.cl")
+    assert not remitente_valido(
+        correo(remitente="otra@gmail.com"), "global-pharma.cl", autorizados
+    )
+
+
+def test_carga_un_reenvio_manual_con_asunto_fwd(monkeypatch):
+    monkeypatch.setenv("GP_CORREO_REENVIADORES", "FarmaciasAhorrabien@gmail.com")
+    reenvio = correo(
+        remitente="farmaciasahorrabien@gmail.com",
+        adjuntos=[
+            (
+                "STOCK 04.xlsx",
+                excel([fila(str(7800000000000 + i)) for i in range(1100)]),
+            )
+        ],
+        fecha="Sun, 06 Dec 2026 18:45:00 -0300",
+    )
+    reenvio.replace_header(
+        "Subject",
+        "Fwd: LISTA DE PRECIOS DE PRECIOS ACTUALIZADOS GLOBAL PHARMA 04-12-2026",
+    )
+    s = scraper(monkeypatch, [reenvio], datetime(2026, 12, 4, 5, 0, tzinfo=UTC))
+    assert len(s._extraer()) == 1100
+
+
 def scraper(monkeypatch, mensajes, ultima):
     monkeypatch.setenv("GP_CORREO_USER", "u@gmail.com")
     monkeypatch.setenv("GP_CORREO_APP_PASSWORD", "abcd efgh")

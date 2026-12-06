@@ -70,6 +70,7 @@ jobs:
           GAVA_PASSWORD: ${{ secrets.GAVA_PASSWORD }}
           GP_CORREO_USER: ${{ secrets.GP_CORREO_USER }}
           GP_CORREO_APP_PASSWORD: ${{ secrets.GP_CORREO_APP_PASSWORD }}
+          GP_CORREO_REENVIADORES: ${{ vars.GP_CORREO_REENVIADORES }}
         run: |
           echo "Ejecutando ETL para: $PROVIDER"
           python -m etl.main --provider "$PROVIDER"
