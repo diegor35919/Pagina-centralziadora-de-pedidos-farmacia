@@ -119,6 +119,24 @@ export interface ResultadoAgregarVarios {
   omitidos: { barcode: string; motivo: "no_existe" | "limite" | "error" }[];
 }
 
+export interface LineaCarrito {
+  barcode: string;
+  cantidad: number;
+}
+
+export interface ResultadoLineaCarrito {
+  barcode: string;
+  estado: "agregado" | "no_disponible" | "error";
+  cantidad?: number;
+  mensaje?: string;
+}
+
+export interface ResultadoCarrito {
+  proveedor: string;
+  urlCarrito: string;
+  lineas: ResultadoLineaCarrito[];
+}
+
 export interface LineaPedidoCerrado {
   barcode: string;
   nombre_producto: string;

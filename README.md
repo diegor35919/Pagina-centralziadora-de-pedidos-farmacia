@@ -85,6 +85,7 @@ Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** 
 - **Copiar lista** por proveedor (EAN, producto y cantidad separados por tabulación) y **Exportar Excel** (`.xlsx` con resumen, una hoja por proveedor y otra con lo que quedó sin stock).
 - **Marcar como pedido** guarda la foto en el historial (**/pedidos**, con su Excel). Si otro usuario cambió el pedido mientras se revisaba, no se cierra: se recarga para revisarlo de nuevo.
 - **Pegar lista:** en /pedido se pegan columnas copiadas desde Excel (EAN o nombre, y cantidad; tabulación, `;` o `,`). Se revisa cada línea antes de agregar: los nombres con varias coincidencias se eligen de una lista, los repetidos se suman y lo que no existe se informa (`src/lib/lista.ts`).
+- **Añadir al carrito:** en /pedido, Gava y Provefarma tienen **🛒 Añadir al carrito**: pone los productos de ese proveedor en el carrito de su portal con la cantidad exacta (si ya estaban, la actualiza) y **no compra nada**; luego se revisa y confirma en el portal (`src/app/carrito-actions.ts`). Mediven guarda el pedido en el navegador, así que tiene **Copiar para Mediven** (columnas `BARCODE`, `DESCRIPCION`, `CANTIDAD`) para pegar en su pantalla de Pedido. Global Pharma no se puede desde el servidor (Cloudflare): se usa **Copiar lista**.
 - **Repetir pedido:** desde el historial agrega los mismos productos y cantidades al pedido actual, con los precios de hoy.
 - **Historial:** muestra quién marcó cada pedido. Un pedido se puede **anular** (queda oculto, con quién y cuándo lo anuló) y **restaurar**.
 

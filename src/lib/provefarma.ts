@@ -13,6 +13,9 @@
 const PORTAL = "https://b2b.provefarma.cl";
 const WEBSTORE = process.env.PROVEFARMA_WEBSTORE_ID || "0ZE5d000000blLKGAY";
 const API = `${PORTAL}/webruntime/api/services/data/v68.0/commerce/webstores/${WEBSTORE}`;
+const REST = `${PORTAL}/services/data/v68.0/commerce/webstores/${WEBSTORE}`;
+const TIMEOUT_CARRITO_MS = 15_000;
+export const URL_CARRITO_PROVEFARMA = `${PORTAL}/cart`;
 const LOTE = 20;
 const TIMEOUT_MS = 4_000;
 /** La sesión de Salesforce dura más; se renueva antes por seguridad. */
@@ -151,6 +154,94 @@ export async function consultarProvefarma(
   for (const { products } of respuestas) {
     for (const p of products ?? []) {
       if (p.id && p.fields) resultado.set(p.id, aStock(p.fields));
+    }
+  }
+  return resultado;
+}
+
+function sidDe(cookie: string): string {
+  const sid = cookie.match(/(?:^|; )sid=([^;]+)/)?.[1];
+  if (!sid) throw new Error("Provefarma no entregó la cookie de sesión.");
+  return sid;
+}
+
+async function pedirCarrito(ruta: string, cookie: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${REST}${ruta}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${sidDe(cookie)}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    signal: AbortSignal.timeout(TIMEOUT_CARRITO_MS),
+    cache: "no-store",
+  });
+}
+
+async function mensajeError(res: Response): Promise<string> {
+  const texto = await res.text().catch(() => "");
+  try {
+    const datos = JSON.parse(texto) as { message?: string }[] | { message?: string };
+    const mensaje = Array.isArray(datos) ? datos[0]?.message : datos.message;
+    if (mensaje) return mensaje.slice(0, 200);
+  } catch {}
+  return `HTTP ${res.status}`;
+}
+
+async function itemsEnCarrito(cookie: string): Promise<Map<string, string>> {
+  const items = new Map<string, string>();
+  let pagina: string | null = null;
+  for (let i = 0; i < 20; i++) {
+    const res = await pedirCarrito(
+      `/carts/current/cart-items?pageSize=100${pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ""}`,
+      cookie,
+    );
+    if (!res.ok) throw new Error(`Provefarma (carrito): ${await mensajeError(res)}`);
+    const datos = (await res.json()) as {
+      cartItems?: { cartItem?: { cartItemId?: string; productId?: string } }[];
+      nextPageToken?: string | null;
+    };
+    for (const { cartItem } of datos.cartItems ?? []) {
+      if (cartItem?.productId && cartItem.cartItemId) items.set(cartItem.productId, cartItem.cartItemId);
+    }
+    pagina = datos.nextPageToken ?? null;
+    if (!pagina) break;
+  }
+  return items;
+}
+
+export async function agregarAlCarritoProvefarma(
+  lineas: { productId: string; cantidad: number }[],
+): Promise<Map<string, { ok: boolean; cantidad?: number; mensaje?: string }>> {
+  const resultado = new Map<string, { ok: boolean; cantidad?: number; mensaje?: string }>();
+  if (lineas.length === 0) return resultado;
+
+  let cookie = await cookieSesion();
+  let existentes: Map<string, string>;
+  try {
+    existentes = await itemsEnCarrito(cookie);
+  } catch {
+    cookie = await cookieSesion(true);
+    existentes = await itemsEnCarrito(cookie);
+  }
+
+  for (const { productId, cantidad } of lineas) {
+    const cartItemId = existentes.get(productId);
+    const res = cartItemId
+      ? await pedirCarrito(`/carts/current/cart-items/${encodeURIComponent(cartItemId)}`, cookie, {
+          method: "PATCH",
+          body: JSON.stringify({ quantity: String(cantidad) }),
+        })
+      : await pedirCarrito("/carts/current/cart-items", cookie, {
+          method: "POST",
+          body: JSON.stringify({ productId, quantity: String(cantidad), type: "Product" }),
+        });
+    if (res.ok) {
+      const item = (await res.json().catch(() => ({}))) as { quantity?: string | number };
+      const final = Number(item.quantity);
+      resultado.set(productId, { ok: true, cantidad: Number.isFinite(final) ? final : cantidad });
+    } else {
+      resultado.set(productId, { ok: false, mensaje: await mensajeError(res) });
     }
   }
   return resultado;
