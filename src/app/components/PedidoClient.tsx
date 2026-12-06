@@ -220,9 +220,9 @@ function EtiquetasLinea({ linea, verificando }: { linea: LineaReparto; verifican
 }
 
 interface Acciones {
-  onCantidad: (barcode: string, n: number) => void;
-  onProveedor: (barcode: string, id: number | null) => void;
-  onQuitar: (barcode: string) => void;
+  onCantidad: (itemId: number, n: number) => void;
+  onProveedor: (itemId: number, id: number | null) => void;
+  onQuitar: (itemId: number) => void;
   ocupado: boolean;
 }
 
@@ -268,7 +268,7 @@ function FilaLinea({
         <CampoCantidad
           valor={linea.cantidadPedida}
           deshabilitado={acciones.ocupado}
-          onConfirmar={(n) => acciones.onCantidad(linea.barcode, n)}
+          onConfirmar={(n) => acciones.onCantidad(linea.itemId, n)}
         />
       </div>
       <div className="text-right">
@@ -281,14 +281,14 @@ function FilaLinea({
           ofertas={linea.ofertas}
           fijado={fijado}
           deshabilitado={acciones.ocupado}
-          onCambiar={(id) => acciones.onProveedor(linea.barcode, id)}
+          onCambiar={(id) => acciones.onProveedor(linea.itemId, id)}
         />
         <span className="md:hidden">
-          <BotonQuitar onClick={() => acciones.onQuitar(linea.barcode)} deshabilitado={acciones.ocupado} />
+          <BotonQuitar onClick={() => acciones.onQuitar(linea.itemId)} deshabilitado={acciones.ocupado} />
         </span>
       </div>
       <div className="hidden md:block">
-        <BotonQuitar onClick={() => acciones.onQuitar(linea.barcode)} deshabilitado={acciones.ocupado} />
+        <BotonQuitar onClick={() => acciones.onQuitar(linea.itemId)} deshabilitado={acciones.ocupado} />
       </div>
     </li>
   );
@@ -303,7 +303,7 @@ function TarjetaProveedor({
 }: {
   grupo: GrupoProveedor;
   variosProveedores: boolean;
-  fijados: Map<string, number | null>;
+  fijados: Map<number, number | null>;
   verificando: boolean;
   acciones: Acciones;
 }) {
@@ -349,9 +349,9 @@ function TarjetaProveedor({
       <ul className="divide-y divide-slate-100">
         {grupo.lineas.map((linea) => (
           <FilaLinea
-            key={`${linea.barcode}-${linea.proveedor}`}
+            key={`${linea.itemId}-${linea.proveedor}`}
             linea={linea}
-            fijado={fijados.get(linea.barcode) ?? null}
+            fijado={fijados.get(linea.itemId) ?? null}
             verificando={verificando}
             acciones={acciones}
           />
@@ -373,7 +373,7 @@ function TarjetaPendientes({ pendientes, acciones }: { pendientes: PendienteRepa
       <ul className="divide-y divide-slate-100">
         {pendientes.map((p) => (
           <li
-            key={p.barcode}
+            key={p.itemId}
             className="grid grid-cols-[1fr_auto] md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,14rem)_2rem] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm"
           >
             <div className="min-w-0 col-span-2 md:col-span-1">
@@ -393,7 +393,7 @@ function TarjetaPendientes({ pendientes, acciones }: { pendientes: PendienteRepa
             <CampoCantidad
               valor={p.cantidadPedida}
               deshabilitado={acciones.ocupado}
-              onConfirmar={(n) => acciones.onCantidad(p.barcode, n)}
+              onConfirmar={(n) => acciones.onCantidad(p.itemId, n)}
             />
             <div className="col-span-2 md:col-span-1 flex items-center gap-2">
               {p.ofertas.length > 0 && (
@@ -401,15 +401,15 @@ function TarjetaPendientes({ pendientes, acciones }: { pendientes: PendienteRepa
                   ofertas={p.ofertas}
                   fijado={p.idProveedorFijado}
                   deshabilitado={acciones.ocupado}
-                  onCambiar={(id) => acciones.onProveedor(p.barcode, id)}
+                  onCambiar={(id) => acciones.onProveedor(p.itemId, id)}
                 />
               )}
               <span className="md:hidden">
-                <BotonQuitar onClick={() => acciones.onQuitar(p.barcode)} deshabilitado={acciones.ocupado} />
+                <BotonQuitar onClick={() => acciones.onQuitar(p.itemId)} deshabilitado={acciones.ocupado} />
               </span>
             </div>
             <div className="hidden md:block">
-              <BotonQuitar onClick={() => acciones.onQuitar(p.barcode)} deshabilitado={acciones.ocupado} />
+              <BotonQuitar onClick={() => acciones.onQuitar(p.itemId)} deshabilitado={acciones.ocupado} />
             </div>
           </li>
         ))}
@@ -471,6 +471,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
     barcodes: pedido.items
       .filter((i) => i.ofertas.some((o) => o.nombre_proveedor === proveedor))
       .map((i) => i.barcode)
+      .filter((b, i, todos) => todos.indexOf(b) === i)
       .sort(),
   })).filter((c) => c.barcodes.length > 0);
   const clave = JSON.stringify(consultas);
@@ -502,7 +503,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
 
   const reparto = repartirPedido(pedido.items, enVivo);
   const fijados = useMemo(
-    () => new Map(pedido.items.map((i) => [i.barcode, i.id_proveedor_fijado])),
+    () => new Map(pedido.items.map((i) => [i.id, i.id_proveedor_fijado])),
     [pedido.items]
   );
 
@@ -522,20 +523,20 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
 
   const acciones: Acciones = {
     ocupado,
-    onCantidad: (barcode, n) =>
+    onCantidad: (itemId, n) =>
       editar(
-        (items) => items.map((i) => (i.barcode === barcode ? { ...i, cantidad: n } : i)),
-        () => cambiarCantidad(barcode, n)
+        (items) => items.map((i) => (i.id === itemId ? { ...i, cantidad: n } : i)),
+        () => cambiarCantidad(itemId, n)
       ),
-    onProveedor: (barcode, id) =>
+    onProveedor: (itemId, id) =>
       editar(
-        (items) => items.map((i) => (i.barcode === barcode ? { ...i, id_proveedor_fijado: id } : i)),
-        () => fijarProveedor(barcode, id)
+        (items) => items.map((i) => (i.id === itemId ? { ...i, id_proveedor_fijado: id } : i)),
+        () => fijarProveedor(itemId, id)
       ),
-    onQuitar: (barcode) =>
+    onQuitar: (itemId) =>
       editar(
-        (items) => items.filter((i) => i.barcode !== barcode),
-        () => quitarDelPedido(barcode)
+        (items) => items.filter((i) => i.id !== itemId),
+        () => quitarDelPedido(itemId)
       ),
   };
 
@@ -566,7 +567,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
       const res = await cerrarPedido(
         id,
         pedido.items.map((i) => ({
-          barcode: i.barcode,
+          id: i.id,
           cantidad: i.cantidad,
           id_proveedor_fijado: i.id_proveedor_fijado,
         })),
@@ -579,7 +580,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
             precio_unitario: l.precioUnitario,
           }))
         ),
-        reparto.pendientes.map((p) => ({ barcode: p.barcode, cantidad: p.cantidad }))
+        reparto.pendientes.map((p) => ({ id: p.itemId, cantidad: p.cantidad }))
       ).catch(() => null);
       setConfirmando(false);
       if (!res?.success) {

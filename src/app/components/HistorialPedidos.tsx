@@ -232,8 +232,8 @@ function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: 
                 </div>
               </div>
               <ul className="mt-2 flex flex-col gap-1 text-sm">
-                {g.lineas.map((l) => (
-                  <li key={l.barcode} className="grid grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_5rem_6rem_7rem] gap-x-3 text-slate-700">
+                {g.lineas.map((l, i) => (
+                  <li key={`${l.barcode}-${i}`} className="grid grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_5rem_6rem_7rem] gap-x-3 text-slate-700">
                     <span className="min-w-0 break-words">
                       {l.nombre} <code className="text-xs text-slate-400">{l.barcode}</code>
                     </span>

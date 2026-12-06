@@ -89,6 +89,7 @@ export interface ResultadoStockEnVivo {
 export type OfertaPedido = OfertaProveedor;
 
 export interface ItemPedido {
+  id: number;
   barcode: string;
   nombre_comercial: string;
   cantidad: number;

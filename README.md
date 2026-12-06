@@ -40,7 +40,7 @@ Compara los precios de las droguerías para la farmacia. Un ETL descarga dos vec
 | `usuarios_farmacia` | Usuarios autorizados a ver el cotizador |
 | `pedidos`, `pedido_items`, `pedido_lineas` | Lista de pedido compartida: el borrador (un solo pedido abierto), sus productos y, al marcarlo como pedido, la foto final por proveedor |
 
-Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `009…` (ejecutar en orden en el SQL Editor de Supabase).
+Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `010…` (ejecutar en orden en el SQL Editor de Supabase).
 
 ### Seguridad
 
@@ -86,7 +86,8 @@ Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** 
 - **Marcar como pedido** guarda la foto en el historial (**/pedidos**, con su Excel). Si otro usuario cambió el pedido mientras se revisaba, no se cierra: se recarga para revisarlo de nuevo.
 - **Pegar lista:** en /pedido se pegan columnas copiadas desde Excel (EAN o nombre, y cantidad; tabulación, `;` o `,`). Se revisa cada línea antes de agregar: los nombres con varias coincidencias se eligen de una lista, los repetidos se suman y lo que no existe se informa (`src/lib/lista.ts`).
 - **Añadir al carrito:** en /pedido, Gava y Provefarma tienen **🛒 Añadir al carrito**: pone los productos de ese proveedor en el carrito de su portal con la cantidad exacta (si ya estaban, la actualiza) y **no compra nada**; luego se revisa y confirma en el portal (`src/app/carrito-actions.ts`). Mediven guarda el pedido en el navegador, así que tiene **Copiar para Mediven** (columnas `BARCODE`, `DESCRIPCION`, `CANTIDAD`) para pegar en su pantalla de Pedido. Global Pharma no se puede desde el servidor (Cloudflare): se usa **Copiar lista**.
-- **Repetir pedido:** desde el historial agrega los mismos productos y cantidades al pedido actual, con los precios de hoy.
+- **Una línea por producto y proveedor:** si el mismo producto se agrega eligiendo distintos proveedores, queda una línea en cada uno (y una más si se agrega en automático); agregarlo de nuevo con el mismo proveedor suma la cantidad (`sql/migrations/010_lineas_por_proveedor.sql`).
+- **Repetir pedido:** desde el historial agrega los mismos productos y cantidades al pedido actual, **con el mismo proveedor de cada línea** y los precios de hoy.
 - **Historial:** muestra quién marcó cada pedido. Un pedido se puede **anular** (queda oculto, con quién y cuándo lo anuló) y **restaurar**.
 
 ### Aviso de precios desactualizados

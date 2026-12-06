@@ -18,7 +18,8 @@ function ResultadoAgregado({
   onCerrar: () => void;
 }) {
   const nombres = new Map(grupo.lineas.map((l) => [l.barcode, l.nombre]));
-  const pedidas = new Map(grupo.lineas.map((l) => [l.barcode, l.cantidad]));
+  const pedidas = new Map<string, number>();
+  for (const l of grupo.lineas) pedidas.set(l.barcode, (pedidas.get(l.barcode) ?? 0) + l.cantidad);
   const agregados = resultado.lineas.filter((l) => l.estado === "agregado");
   const problemas = resultado.lineas.filter(
     (l) => l.estado !== "agregado" || (l.cantidad !== undefined && l.cantidad < (pedidas.get(l.barcode) ?? 0))
