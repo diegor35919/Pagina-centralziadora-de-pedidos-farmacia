@@ -129,9 +129,15 @@ def adjunto_stock(mensaje: Message) -> tuple[str, bytes] | None:
     return candidatos[0] if candidatos else None
 
 
-def remitente_valido(mensaje: Message, dominio: str) -> bool:
+def remitente_valido(
+    mensaje: Message, dominio: str, reenviadores: frozenset[str] = frozenset()
+) -> bool:
     _, direccion = parseaddr(mensaje.get("From", ""))
-    return direccion.lower().endswith("@" + dominio.lower().lstrip("@"))
+    direccion = direccion.lower()
+    return (
+        direccion.endswith("@" + dominio.lower().lstrip("@"))
+        or direccion in reenviadores
+    )
 
 
 def fecha_mensaje(mensaje: Message) -> datetime | None:
@@ -154,6 +160,11 @@ class GlobalPharmaCorreoScraper(BaseScraper):
         self.password = os.getenv("GP_CORREO_APP_PASSWORD", "").replace(" ", "").strip()
         self.servidor = os.getenv("GP_CORREO_IMAP", "imap.gmail.com").strip()
         self.dominio = os.getenv("GP_CORREO_REMITENTE", "global-pharma.cl").strip()
+        self.reenviadores = frozenset(
+            d.strip().lower()
+            for d in os.getenv("GP_CORREO_REENVIADORES", "").split(",")
+            if d.strip()
+        )
         self.sin_novedades = False
 
     def _ultima_carga(self) -> datetime | None:
@@ -197,7 +208,7 @@ class GlobalPharmaCorreoScraper(BaseScraper):
             if (
                 "global pharma" in asunto
                 and fecha
-                and remitente_valido(mensaje, self.dominio)
+                and remitente_valido(mensaje, self.dominio, self.reenviadores)
             ):
                 candidatos.append((fecha, mensaje))
         if not candidatos:

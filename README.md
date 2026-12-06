@@ -74,6 +74,7 @@ Al mostrar resultados, la web consulta en paralelo, y por separado, los portales
 2. En el Gmail de la farmacia, un filtro que reenvía a esa cuenta los correos de `global-pharma.cl` con asunto *"LISTA DE PRECIOS ACTUALIZADA GLOBAL PHARMA"*.
 3. Secretos de GitHub: `GP_CORREO_USER` (la cuenta dedicada) y `GP_CORREO_APP_PASSWORD`.
 4. `sql/migrations/009_global_pharma_correo.sql` programa la revisión cada 2 horas. Si no hay correo nuevo, la corrida termina como *SIN NOVEDADES* (no es error).
+5. Global Pharma no siempre usa el mismo asunto ("ACTUALIZADA", "ACTUALIZADOS", "DE PRECIOS DE PRECIOS"), así que el filtro usa solo `LISTA PRECIOS`. Si un correo no se reenvía, se puede **reenviar a mano** desde una dirección autorizada en la variable de GitHub `GP_CORREO_REENVIADORES` (separadas por coma).
 
 ### Lista de pedido
 Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** la lista se reparte sola por proveedor (`repartirPedido` en `src/lib/pedido.ts`), con el stock en vivo de Provefarma y Gava:
