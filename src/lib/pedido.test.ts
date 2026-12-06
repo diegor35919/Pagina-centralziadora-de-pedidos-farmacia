@@ -17,6 +17,8 @@ function oferta(id: number, nombre: string, precio: number, stock: number, fecha
   };
 }
 
+let siguienteId = 0;
+
 function item(
   barcode: string,
   cantidad: number,
@@ -24,7 +26,9 @@ function item(
   fijado: number | null = null,
   precioAlAgregar: number | null = null
 ): ItemPedido {
+  siguienteId += 1;
   return {
+    id: siguienteId,
     barcode,
     nombre_comercial: barcode,
     cantidad,
@@ -44,6 +48,35 @@ function enVivo(proveedor: string, barcode: string, stock: number, precio: numbe
 }
 
 describe("repartirPedido", () => {
+  it("el mismo producto pedido a varios proveedores queda en cada uno", () => {
+    const ofertas = [
+      oferta(3, "Provefarma", 5710, 24),
+      oferta(4, "Gava", 5867, 194),
+      oferta(1, "Mediven", 5932, 100),
+      oferta(2, "Global Pharma", 5970, 950),
+    ];
+    const r = repartirPedido([
+      item("XUMADOL", 4, ofertas, 3),
+      item("XUMADOL", 4, ofertas, 4),
+      item("XUMADOL", 4, ofertas, 1),
+      item("XUMADOL", 4, ofertas, 2),
+    ]);
+    assert.equal(r.grupos.length, 4);
+    assert.ok(r.grupos.every((g) => g.lineas.length === 1 && g.lineas[0].cantidad === 4 && g.lineas[0].fijado));
+    assert.equal(new Set(r.grupos.flatMap((g) => g.lineas.map((l) => l.itemId))).size, 4);
+  });
+
+  it("una línea automática y otra elegida a mano del mismo producto se mantienen separadas", () => {
+    const ofertas = [oferta(4, "Gava", 11511, 160), oferta(3, "Provefarma", 12455, 12)];
+    const r = repartirPedido([item("NASTIZOL", 5, ofertas), item("NASTIZOL", 10, ofertas, 3)]);
+    const gava = r.grupos.find((g) => g.proveedor === "Gava");
+    const provefarma = r.grupos.find((g) => g.proveedor === "Provefarma");
+    assert.equal(gava?.lineas[0].cantidad, 5);
+    assert.equal(gava?.lineas[0].fijado, false);
+    assert.equal(provefarma?.lineas[0].cantidad, 10);
+    assert.equal(provefarma?.lineas[0].fijado, true);
+  });
+
   it("asigna al más barato con stock y calcula total y ahorro", () => {
     const r = repartirPedido([item("A", 5, [oferta(3, "Provefarma", 100, 10), oferta(4, "Gava", 120, 50)])]);
     assert.equal(r.grupos.length, 1);

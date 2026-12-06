@@ -2,7 +2,7 @@
 
 import { encontrarProductos, esEan } from "@/lib/busqueda";
 import { stockConocido } from "@/lib/formato";
-import { MAX_LINEAS_LISTA, sumarPorBarcode } from "@/lib/lista";
+import { MAX_LINEAS_LISTA } from "@/lib/lista";
 import { CANTIDAD_MAXIMA, MAX_ITEMS_PEDIDO } from "@/lib/pedido";
 import { obtenerUsuarioAutorizado } from "@/lib/supabase/server";
 import type {
@@ -44,6 +44,7 @@ async function idBorrador(supabase: Supabase): Promise<number | null> {
 }
 
 interface FilaItem {
+  id: number;
   barcode: string;
   cantidad: number;
   id_proveedor_fijado: number | null;
@@ -71,9 +72,10 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
 
     const { data: filas, error } = await supabase
       .from("pedido_items")
-      .select("barcode, cantidad, id_proveedor_fijado, precio_al_agregar, productos (nombre_comercial)")
+      .select("id, barcode, cantidad, id_proveedor_fijado, precio_al_agregar, productos (nombre_comercial)")
       .eq("pedido_id", id)
-      .order("agregado_en");
+      .order("agregado_en")
+      .order("id");
     if (error) throw error;
     const items = (filas ?? []) as unknown as FilaItem[];
     if (items.length === 0) return { success: true, data: { id, items: [] } };
@@ -83,7 +85,7 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
       .select("barcode, id_proveedor, precio_final, stock, fecha_actualizacion, proveedores!inner (nombre, url_portal)")
       .in(
         "barcode",
-        items.map((i) => i.barcode)
+        [...new Set(items.map((i) => i.barcode))]
       );
     if (errorOfertas) throw errorOfertas;
 
@@ -103,6 +105,7 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
     }
 
     const data: ItemPedido[] = items.map((i) => ({
+      id: i.id,
       barcode: i.barcode,
       nombre_comercial: i.productos?.nombre_comercial ?? i.barcode,
       cantidad: i.cantidad,
@@ -155,9 +158,17 @@ export async function agregarAlPedido(
 
     const id = await idBorrador(supabase);
     if (id !== null) {
+      const existenteQuery = supabase
+        .from("pedido_items")
+        .select("id")
+        .eq("pedido_id", id)
+        .eq("barcode", barcode);
       const [{ count }, { data: existente }] = await Promise.all([
         supabase.from("pedido_items").select("*", { count: "exact", head: true }).eq("pedido_id", id),
-        supabase.from("pedido_items").select("barcode").eq("pedido_id", id).eq("barcode", barcode).maybeSingle(),
+        (idProveedor === null
+          ? existenteQuery.is("id_proveedor_fijado", null)
+          : existenteQuery.eq("id_proveedor_fijado", idProveedor)
+        ).maybeSingle(),
       ]);
       if (!existente && (count ?? 0) >= MAX_ITEMS_PEDIDO) {
         return {
@@ -171,19 +182,9 @@ export async function agregarAlPedido(
       p_barcode: barcode,
       p_cantidad: cantidad,
       p_precio: precioValido,
+      p_proveedor: idProveedor,
     });
     if (error) throw error;
-    if (idProveedor !== null) {
-      const borrador = await idBorrador(supabase);
-      if (borrador !== null) {
-        const { error: errorFijar } = await supabase
-          .from("pedido_items")
-          .update({ id_proveedor_fijado: idProveedor, actualizado_en: new Date().toISOString() })
-          .eq("pedido_id", borrador)
-          .eq("barcode", barcode);
-        if (errorFijar) throw errorFijar;
-      }
-    }
     return { success: true, data: Number(data) };
   } catch (err) {
     console.error("[Pedido] Error agregando producto:", err);
@@ -191,11 +192,15 @@ export async function agregarAlPedido(
   }
 }
 
+function itemValido(itemId: unknown): itemId is number {
+  return Number.isInteger(itemId) && (itemId as number) > 0;
+}
+
 async function editarItem(
-  barcode: string,
-  cambios: { cantidad?: number; id_proveedor_fijado?: number | null } | null
+  itemId: number,
+  cambios: { cantidad: number } | null
 ): Promise<ActionResponse<null>> {
-  if (!barcodeValido(barcode)) return { success: false, error: ERROR_GENERICO };
+  if (!itemValido(itemId)) return { success: false, error: ERROR_GENERICO };
   try {
     const auth = await obtenerUsuarioAutorizado();
     if (!auth.ok) return { success: false, error: auth.error };
@@ -208,7 +213,7 @@ async function editarItem(
           .from("pedido_items")
           .update({ ...cambios, actualizado_en: new Date().toISOString() })
       : supabase.from("pedido_items").delete();
-    const { error } = await consulta.eq("pedido_id", id).eq("barcode", barcode);
+    const { error } = await consulta.eq("pedido_id", id).eq("id", itemId);
     if (error) throw error;
     return { success: true, data: null };
   } catch (err) {
@@ -217,25 +222,40 @@ async function editarItem(
   }
 }
 
-export async function cambiarCantidad(barcode: string, cantidad: number): Promise<ActionResponse<null>> {
+export async function cambiarCantidad(itemId: number, cantidad: number): Promise<ActionResponse<null>> {
   if (!cantidadValida(cantidad)) {
     return { success: false, error: `La cantidad debe ser un número entre 1 y ${CANTIDAD_MAXIMA}.` };
   }
-  return editarItem(barcode, { cantidad });
+  return editarItem(itemId, { cantidad });
 }
 
 export async function fijarProveedor(
-  barcode: string,
+  itemId: number,
   idProveedor: number | null
 ): Promise<ActionResponse<null>> {
-  if (idProveedor !== null && !(Number.isInteger(idProveedor) && idProveedor > 0)) {
+  if (!itemValido(itemId) || (idProveedor !== null && !(Number.isInteger(idProveedor) && idProveedor > 0))) {
     return { success: false, error: ERROR_GENERICO };
   }
-  return editarItem(barcode, { id_proveedor_fijado: idProveedor });
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const { error } = await auth.supabase.rpc("cambiar_proveedor_item", {
+      p_item: itemId,
+      p_proveedor: idProveedor,
+    });
+    if (error) {
+      if (error.message?.includes("item_no_encontrado")) return { success: false, error: PEDIDO_CERRADO };
+      throw error;
+    }
+    return { success: true, data: null };
+  } catch (err) {
+    console.error("[Pedido] Error cambiando proveedor:", err);
+    return { success: false, error: ERROR_GENERICO };
+  }
 }
 
-export async function quitarDelPedido(barcode: string): Promise<ActionResponse<null>> {
-  return editarItem(barcode, null);
+export async function quitarDelPedido(itemId: number): Promise<ActionResponse<null>> {
+  return editarItem(itemId, null);
 }
 
 export async function vaciarPedido(): Promise<ActionResponse<null>> {
@@ -273,9 +293,9 @@ function lineaValida(l: unknown): l is LineaPedidoCerrado {
 
 export async function cerrarPedido(
   pedidoId: number,
-  vistos: { barcode: string; cantidad: number; id_proveedor_fijado: number | null }[],
+  vistos: { id: number; cantidad: number; id_proveedor_fijado: number | null }[],
   lineas: LineaPedidoCerrado[],
-  pendientes: { barcode: string; cantidad: number }[]
+  pendientes: { id: number; cantidad: number }[]
 ): Promise<ActionResponse<null>> {
   if (
     !Number.isInteger(pedidoId) ||
@@ -286,12 +306,12 @@ export async function cerrarPedido(
     !Array.isArray(vistos) ||
     !vistos.every(
       (v) =>
-        barcodeValido(v?.barcode) &&
+        itemValido(v?.id) &&
         cantidadValida(v?.cantidad) &&
         (v.id_proveedor_fijado === null || Number.isInteger(v.id_proveedor_fijado))
     ) ||
     !Array.isArray(pendientes) ||
-    !pendientes.every((p) => barcodeValido(p?.barcode) && cantidadValida(p?.cantidad))
+    !pendientes.every((p) => itemValido(p?.id) && cantidadValida(p?.cantidad))
   ) {
     return { success: false, error: "El pedido no tiene productos con proveedor asignado." };
   }
@@ -301,7 +321,7 @@ export async function cerrarPedido(
     const { error } = await auth.supabase.rpc("cerrar_pedido", {
       p_pedido_id: pedidoId,
       p_vistos: vistos.map((v) => ({
-        barcode: v.barcode,
+        id: v.id,
         cantidad: v.cantidad,
         id_proveedor_fijado: v.id_proveedor_fijado,
       })),
@@ -312,7 +332,7 @@ export async function cerrarPedido(
         cantidad: l.cantidad,
         precio_unitario: l.precio_unitario,
       })),
-      p_pendientes: pendientes.map((p) => ({ barcode: p.barcode, cantidad: p.cantidad })),
+      p_pendientes: pendientes.map((p) => ({ id: p.id, cantidad: p.cantidad })),
     });
     if (error) {
       if (error.message?.includes("pedido_ya_cerrado")) return { success: false, error: PEDIDO_CERRADO };
@@ -539,20 +559,32 @@ export async function resolverLista(
   }
 }
 
-async function agregarItems(
-  supabase: Supabase,
-  entrada: { barcode: string; cantidad: number }[]
-): Promise<ResultadoAgregarVarios> {
-  const items = sumarPorBarcode(entrada);
-  const omitidos: ResultadoAgregarVarios["omitidos"] = [];
+interface EntradaPedido {
+  barcode: string;
+  cantidad: number;
+  idProveedor?: number | null;
+}
 
-  const { data: existentes, error } = await supabase
-    .from("productos")
-    .select("barcode")
-    .in(
-      "barcode",
-      items.map((i) => i.barcode)
-    );
+function claveEntrada(e: EntradaPedido): string {
+  return `${e.barcode}|${e.idProveedor ?? 0}`;
+}
+
+async function agregarItems(supabase: Supabase, entrada: EntradaPedido[]): Promise<ResultadoAgregarVarios> {
+  const sumadas = new Map<string, EntradaPedido>();
+  for (const e of entrada) {
+    const clave = claveEntrada(e);
+    const previa = sumadas.get(clave);
+    sumadas.set(clave, {
+      barcode: e.barcode,
+      idProveedor: e.idProveedor ?? null,
+      cantidad: Math.min((previa?.cantidad ?? 0) + e.cantidad, CANTIDAD_MAXIMA),
+    });
+  }
+  const items = [...sumadas.values()];
+  const omitidos: ResultadoAgregarVarios["omitidos"] = [];
+  const barcodes = [...new Set(items.map((i) => i.barcode))];
+
+  const { data: existentes, error } = await supabase.from("productos").select("barcode").in("barcode", barcodes);
   if (error) throw error;
   const validos = new Set((existentes ?? []).map((p) => p.barcode));
 
@@ -561,18 +593,20 @@ async function agregarItems(
   if (id !== null) {
     const { data: actuales, error: errorActuales } = await supabase
       .from("pedido_items")
-      .select("barcode")
+      .select("barcode, id_proveedor_fijado")
       .eq("pedido_id", id);
     if (errorActuales) throw errorActuales;
-    enPedido = new Set((actuales ?? []).map((a) => a.barcode));
+    enPedido = new Set(
+      (actuales ?? []).map((a) => claveEntrada({ barcode: a.barcode, cantidad: 0, idProveedor: a.id_proveedor_fijado }))
+    );
   }
 
   let cupo = MAX_ITEMS_PEDIDO - enPedido.size;
-  const aAgregar: { barcode: string; cantidad: number }[] = [];
+  const aAgregar: EntradaPedido[] = [];
   for (const item of items) {
     if (!validos.has(item.barcode)) {
       omitidos.push({ barcode: item.barcode, motivo: "no_existe" });
-    } else if (enPedido.has(item.barcode)) {
+    } else if (enPedido.has(claveEntrada(item))) {
       aAgregar.push(item);
     } else if (cupo > 0) {
       cupo--;
@@ -582,15 +616,28 @@ async function agregarItems(
     }
   }
 
-  const precios = await mejoresPrecios(
-    supabase,
-    aAgregar.map((i) => i.barcode)
-  );
+  const precios = await mejoresPrecios(supabase, [...new Set(aAgregar.map((i) => i.barcode))]);
+  const preciosProveedor = new Map<string, number>();
+  const conProveedor = aAgregar.filter((i) => i.idProveedor);
+  if (conProveedor.length > 0) {
+    const { data: ofertas, error: errorOfertas } = await supabase
+      .from("producto_proveedor")
+      .select("barcode, id_proveedor, precio_final")
+      .in("barcode", [...new Set(conProveedor.map((i) => i.barcode))]);
+    if (errorOfertas) throw errorOfertas;
+    for (const o of ofertas ?? []) {
+      preciosProveedor.set(`${o.barcode}|${o.id_proveedor}`, Number(o.precio_final));
+    }
+  }
+
   const resultados = await enParalelo(aAgregar, async (item) => {
     const { error: errorAgregar } = await supabase.rpc("agregar_al_pedido", {
       p_barcode: item.barcode,
       p_cantidad: item.cantidad,
-      p_precio: precios.get(item.barcode)?.precio ?? null,
+      p_precio: item.idProveedor
+        ? (preciosProveedor.get(claveEntrada(item)) ?? null)
+        : (precios.get(item.barcode)?.precio ?? null),
+      p_proveedor: item.idProveedor ?? null,
     });
     if (errorAgregar) console.error("[Pedido] Error agregando", item.barcode, errorAgregar);
     return !errorAgregar;
@@ -630,14 +677,29 @@ export async function repetirPedido(pedidoId: number): Promise<ActionResponse<Re
     const { supabase } = auth;
     const { data, error } = await supabase
       .from("pedidos")
-      .select("id, pedido_lineas (barcode, cantidad)")
+      .select("id, pedido_lineas (barcode, cantidad, nombre_proveedor)")
       .eq("id", pedidoId)
       .in("estado", ["pedido", "anulado"])
       .maybeSingle();
     if (error) throw error;
-    const lineas = (data?.pedido_lineas ?? []) as { barcode: string; cantidad: number }[];
+    const lineas = (data?.pedido_lineas ?? []) as { barcode: string; cantidad: number; nombre_proveedor: string }[];
     if (lineas.length === 0) return { success: false, error: "Ese pedido no tiene productos." };
-    return { success: true, data: await agregarItems(supabase, lineas) };
+    const { data: proveedores, error: errorProveedores } = await supabase
+      .from("proveedores")
+      .select("id_proveedor, nombre");
+    if (errorProveedores) throw errorProveedores;
+    const idPorNombre = new Map((proveedores ?? []).map((p) => [p.nombre, p.id_proveedor as number]));
+    return {
+      success: true,
+      data: await agregarItems(
+        supabase,
+        lineas.map((l) => ({
+          barcode: l.barcode,
+          cantidad: l.cantidad,
+          idProveedor: idPorNombre.get(l.nombre_proveedor) ?? null,
+        }))
+      ),
+    };
   } catch (err) {
     console.error("[Pedido] Error repitiendo el pedido:", err);
     return { success: false, error: "No se pudo repetir el pedido. Intenta nuevamente." };

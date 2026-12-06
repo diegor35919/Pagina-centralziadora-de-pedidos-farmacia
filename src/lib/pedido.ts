@@ -8,6 +8,7 @@ export const MAX_ITEMS_PEDIDO = 150;
 type Oferta = ConEnVivo<OfertaPedido>;
 
 export interface LineaReparto {
+  itemId: number;
   barcode: string;
   nombre: string;
   proveedor: string;
@@ -30,6 +31,7 @@ export interface LineaReparto {
 }
 
 export interface PendienteReparto {
+  itemId: number;
   barcode: string;
   nombre: string;
   cantidad: number;
@@ -149,6 +151,7 @@ export function repartirPedido(
       const variacion =
         item.precio_al_agregar !== null ? oferta.precio_final - item.precio_al_agregar : null;
       const linea: LineaReparto = {
+        itemId: item.id,
         barcode: item.barcode,
         nombre: item.nombre_comercial,
         proveedor: oferta.nombre_proveedor,
@@ -185,6 +188,7 @@ export function repartirPedido(
 
     if (a.faltante > 0) {
       pendientes.push({
+        itemId: item.id,
         barcode: item.barcode,
         nombre: item.nombre_comercial,
         cantidad: a.faltante,

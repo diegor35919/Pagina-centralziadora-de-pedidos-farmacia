@@ -47,17 +47,26 @@ function totalGrupo(grupo: GrupoExportable): number {
   return grupo.lineas.reduce((s, l) => s + l.precioUnitario * l.cantidad, 0);
 }
 
+function sumarLineas(lineas: LineaExportable[]): LineaExportable[] {
+  const suma = new Map<string, LineaExportable>();
+  for (const l of lineas) {
+    const previa = suma.get(l.barcode);
+    suma.set(l.barcode, previa ? { ...previa, cantidad: previa.cantidad + l.cantidad } : { ...l });
+  }
+  return [...suma.values()];
+}
+
 export function textoParaCopiar(grupo: GrupoExportable): string {
   return [
     ["EAN", "Producto", "Cantidad"].join("\t"),
-    ...grupo.lineas.map((l) => [l.barcode, l.nombre, l.cantidad].join("\t")),
+    ...sumarLineas(grupo.lineas).map((l) => [l.barcode, l.nombre, l.cantidad].join("\t")),
   ].join("\n");
 }
 
 export function textoParaMediven(grupo: GrupoExportable): string {
   return [
     ["BARCODE", "DESCRIPCION", "CANTIDAD"].join("\t"),
-    ...grupo.lineas.map((l) => [l.barcode, l.nombre.replace(/[\t\n]/g, " "), l.cantidad].join("\t")),
+    ...sumarLineas(grupo.lineas).map((l) => [l.barcode, l.nombre.replace(/[\t\n]/g, " "), l.cantidad].join("\t")),
   ].join("\n");
 }
 
