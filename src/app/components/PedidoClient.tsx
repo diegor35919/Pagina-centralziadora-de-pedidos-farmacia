@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { verificarStockEnVivo } from "@/app/actions";
+import { AccionesCarrito } from "@/app/components/AccionesCarrito";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
 import { PegarLista } from "@/app/components/PegarLista";
 import { avisarCambioPedido } from "@/app/components/ContadorPedido";
@@ -337,6 +338,7 @@ function TarjetaProveedor({
           <BotonCopiar texto={textoParaCopiar(copiable)} etiqueta={`lista de ${grupo.proveedor}`} rotulo="Copiar lista" />
         </div>
       </header>
+      <AccionesCarrito grupo={copiable} />
       {variosProveedores && grupo.lineas.length === 1 && (
         <p className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">
           Solo 1 producto en este proveedor. Si su despacho tiene costo, revisa si conviene moverlo a otro.

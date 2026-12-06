@@ -157,3 +157,79 @@ export async function consultarGava(barcodes: string[]): Promise<Map<string, Sto
     return consultar(barcodes, await cookieSesion(true));
   }
 }
+
+export const URL_CARRITO_GAVA = `${PORTAL}/shop/cart`;
+
+interface RespuestaCarritoGava {
+  quantity?: number;
+  line_id?: number;
+  warning?: string;
+  notification_info?: { warning?: string };
+}
+
+async function productosPorBarcode(barcodes: string[], cookie: string): Promise<Map<string, number>> {
+  const { resultado } = await rpc<{ id: number; barcode: string | false }[]>(
+    "/web/dataset/call_kw",
+    {
+      model: "product.product",
+      method: "search_read",
+      args: [[["sale_ok", "=", true], ["barcode", "in", barcodes]]],
+      kwargs: { fields: ["id", "barcode"], limit: barcodes.length * 2 },
+    },
+    cookie,
+  );
+  const ids = new Map<string, number>();
+  for (const p of resultado ?? []) {
+    if (p.barcode && !ids.has(p.barcode.trim())) ids.set(p.barcode.trim(), p.id);
+  }
+  return ids;
+}
+
+export async function agregarAlCarritoGava(
+  lineas: { barcode: string; cantidad: number }[],
+): Promise<Map<string, { ok: boolean; cantidad?: number; mensaje?: string }>> {
+  const resultado = new Map<string, { ok: boolean; cantidad?: number; mensaje?: string }>();
+  if (lineas.length === 0) return resultado;
+
+  let cookie = await cookieSesion();
+  let ids: Map<string, number>;
+  try {
+    ids = await productosPorBarcode(
+      lineas.map((l) => l.barcode),
+      cookie,
+    );
+  } catch (err) {
+    if (!(err instanceof SesionVencida)) throw err;
+    cookie = await cookieSesion(true);
+    ids = await productosPorBarcode(
+      lineas.map((l) => l.barcode),
+      cookie,
+    );
+  }
+
+  for (const { barcode, cantidad } of lineas) {
+    const productId = ids.get(barcode);
+    if (productId === undefined) {
+      resultado.set(barcode, { ok: false, mensaje: "no_disponible" });
+      continue;
+    }
+    try {
+      const { resultado: r } = await rpc<RespuestaCarritoGava>(
+        "/shop/cart/update_json",
+        { product_id: productId, set_qty: cantidad },
+        cookie,
+      );
+      const final = Number(r?.quantity);
+      const aviso = r?.warning || r?.notification_info?.warning;
+      resultado.set(
+        barcode,
+        Number.isFinite(final) && final > 0
+          ? { ok: true, cantidad: final, mensaje: aviso || undefined }
+          : { ok: false, mensaje: aviso || "Gava no aceptó el producto en el carrito." },
+      );
+    } catch (err) {
+      resultado.set(barcode, { ok: false, mensaje: err instanceof Error ? err.message : "error" });
+    }
+  }
+  return resultado;
+}

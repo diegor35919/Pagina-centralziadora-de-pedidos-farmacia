@@ -6,6 +6,8 @@ import { LoadingSpinner } from "@/app/components/LoadingSpinner";
 import { PedidoClient } from "@/app/components/PedidoClient";
 import { obtenerPedidoBorrador } from "@/app/pedido-actions";
 
+export const maxDuration = 60;
+
 export const metadata: Metadata = {
   title: "Pedido | Cotizador B2B",
 };

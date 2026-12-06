@@ -54,6 +54,13 @@ export function textoParaCopiar(grupo: GrupoExportable): string {
   ].join("\n");
 }
 
+export function textoParaMediven(grupo: GrupoExportable): string {
+  return [
+    ["BARCODE", "DESCRIPCION", "CANTIDAD"].join("\t"),
+    ...grupo.lineas.map((l) => [l.barcode, l.nombre.replace(/[\t\n]/g, " "), l.cantidad].join("\t")),
+  ].join("\n");
+}
+
 export function nombreArchivo(fecha: Date, sufijo = ""): string {
   const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(fecha);
   return `pedido_${dia}${sufijo}.xlsx`;
