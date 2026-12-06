@@ -335,7 +335,9 @@ function TarjetaProveedor({
         </div>
         <div className="flex items-center gap-3">
           <span className="text-lg font-extrabold text-slate-900">{formatPrecio(grupo.total)}</span>
-          <BotonCopiar texto={textoParaCopiar(copiable)} etiqueta={`lista de ${grupo.proveedor}`} rotulo="Copiar lista" />
+          {grupo.proveedor !== "Mediven" && (
+            <BotonCopiar texto={textoParaCopiar(copiable)} etiqueta={`lista de ${grupo.proveedor}`} rotulo="Copiar lista" />
+          )}
         </div>
       </header>
       <AccionesCarrito grupo={copiable} />
