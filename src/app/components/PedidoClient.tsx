@@ -22,7 +22,7 @@ import {
   type GrupoExportable,
   type PedidoExportable,
 } from "@/lib/exportarPedido";
-import { formatFechaCompleta, formatHace, formatPrecio, formatStock } from "@/lib/formato";
+import { conIva, formatFechaCompleta, formatHace, formatPrecio, formatStock } from "@/lib/formato";
 import type { ConEnVivo } from "@/lib/ofertas";
 import {
   CANTIDAD_MAXIMA,
@@ -335,7 +335,10 @@ function TarjetaProveedor({
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-lg font-extrabold text-slate-900">{formatPrecio(grupo.total)}</span>
+          <span className="text-right">
+            <span className="block text-lg font-extrabold text-slate-900">{formatPrecio(grupo.total)}</span>
+            <span className="block text-[11px] text-slate-500">neto · {formatPrecio(conIva(grupo.total))} con IVA</span>
+          </span>
           {grupo.proveedor !== "Mediven" && (
             <BotonCopiar texto={textoParaCopiar(copiable)} etiqueta={`lista de ${grupo.proveedor}`} rotulo="Copiar lista" />
           )}
@@ -669,7 +672,10 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
           )}
           <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
             <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-              <span className="text-2xl font-extrabold text-slate-900">{formatPrecio(reparto.total)}</span>
+              <span className="text-2xl font-extrabold text-slate-900">
+                {formatPrecio(reparto.total)} <span className="text-sm font-semibold text-slate-500">neto</span>
+              </span>
+              <span className="text-base font-bold text-slate-700">{formatPrecio(conIva(reparto.total))} con IVA</span>
               <span className="text-sm text-slate-500">
                 {pedido.items.length} producto{pedido.items.length !== 1 ? "s" : ""} · {reparto.grupos.length} proveedor
                 {reparto.grupos.length !== 1 ? "es" : ""}
