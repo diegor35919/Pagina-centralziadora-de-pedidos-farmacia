@@ -13,6 +13,16 @@ export function formatPrecio(precio: number): string {
   return formatoCLP.format(precio);
 }
 
+export const TASA_IVA = 0.19;
+
+export function montoIva(neto: number): number {
+  return Math.round(neto * TASA_IVA);
+}
+
+export function conIva(neto: number): number {
+  return neto + montoIva(neto);
+}
+
 export function horasDesde(iso: string): number {
   return (Date.now() - parseFechaUTC(iso).getTime()) / 3_600_000;
 }

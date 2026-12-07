@@ -14,7 +14,7 @@ import {
   type PedidoExportable,
 } from "@/lib/exportarPedido";
 import { parseFechaUTC } from "@/lib/fechas";
-import { formatFechaCompleta, formatPrecio } from "@/lib/formato";
+import { conIva, formatFechaCompleta, formatPrecio } from "@/lib/formato";
 import type { PedidoCerrado } from "@/types";
 
 function agrupar(pedido: PedidoCerrado): GrupoExportable[] {
@@ -147,8 +147,11 @@ function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: 
           >
             ✏️ {pedido.nombre ? "Nombre" : "Nombrar"}
           </button>
-          <span className={`text-lg font-extrabold ${anulado ? "text-slate-400 line-through" : "text-slate-900"}`}>
-            {formatPrecio(totalPedido)}
+          <span className="text-right">
+            <span className={`block text-lg font-extrabold ${anulado ? "text-slate-400 line-through" : "text-slate-900"}`}>
+              {formatPrecio(totalPedido)}
+            </span>
+            <span className="block text-[11px] text-slate-500">neto · {formatPrecio(conIva(totalPedido))} con IVA</span>
           </span>
           {anulado ? (
             <button

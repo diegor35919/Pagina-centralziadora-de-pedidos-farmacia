@@ -1,4 +1,5 @@
 import type { Row, SheetData } from "write-excel-file/browser";
+import { conIva, montoIva } from "./formato";
 
 export interface LineaExportable {
   barcode: string;
@@ -94,7 +95,7 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
     [{ value: pedido.titulo, fontWeight: "bold", fontSize: 14 }],
     [{ value: `Generado: ${fecha}` }],
     [],
-    encabezados(["Producto", "Proveedor", "Cantidad", "Precio unit.", "Subtotal", "EAN"]),
+    encabezados(["Producto", "Proveedor", "Cantidad", "Precio neto", "Subtotal neto", "EAN"]),
     ...filas.map((l): Row => [
       { value: l.nombre },
       { value: l.proveedor },
@@ -104,11 +105,19 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
       { value: l.barcode, type: String },
     ]),
     [
-      { value: "Total", fontWeight: "bold" },
+      { value: "Total neto", fontWeight: "bold" },
       null,
       { value: filas.reduce((s, l) => s + l.cantidad, 0), type: Number, fontWeight: "bold" },
       null,
       { value: total, type: Number, format: FORMATO_CLP, fontWeight: "bold" },
+    ],
+    [{ value: "IVA (19 %)" }, null, null, null, { value: montoIva(total), type: Number, format: FORMATO_CLP }],
+    [
+      { value: "Total con IVA", fontWeight: "bold" },
+      null,
+      null,
+      null,
+      { value: conIva(total), type: Number, format: FORMATO_CLP, fontWeight: "bold" },
     ],
   ];
   if (pedido.ahorro && pedido.ahorro > 0) {
@@ -135,7 +144,7 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
       stickyRowsCount: 1,
       columns: [{ width: 16 }, { width: 48 }, { width: 10 }, { width: 14 }, { width: 14 }, ...(conStock ? [{ width: 16 }] : [])],
       data: [
-        encabezados(["EAN", "Producto", "Cantidad", "Precio unit.", "Subtotal", ...(conStock ? ["Stock"] : [])]),
+        encabezados(["EAN", "Producto", "Cantidad", "Precio neto", "Subtotal neto", ...(conStock ? ["Stock"] : [])]),
         ...g.lineas.map((l): Row => [
           { value: l.barcode, type: String },
           { value: l.nombre },
@@ -146,10 +155,18 @@ export async function descargarPedidoExcel(pedido: PedidoExportable, archivo: st
         ]),
         [
           null,
-          { value: "Total", fontWeight: "bold" },
+          { value: "Total neto", fontWeight: "bold" },
           { value: g.lineas.reduce((s, l) => s + l.cantidad, 0), type: Number, fontWeight: "bold" },
           null,
           { value: totalGrupo(g), type: Number, format: FORMATO_CLP, fontWeight: "bold" },
+        ],
+        [null, { value: "IVA (19 %)" }, null, null, { value: montoIva(totalGrupo(g)), type: Number, format: FORMATO_CLP }],
+        [
+          null,
+          { value: "Total con IVA", fontWeight: "bold" },
+          null,
+          null,
+          { value: conIva(totalGrupo(g)), type: Number, format: FORMATO_CLP, fontWeight: "bold" },
         ],
       ] as SheetData,
     })),
