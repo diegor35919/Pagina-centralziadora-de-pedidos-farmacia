@@ -32,6 +32,7 @@ import {
   type PendienteReparto,
   type Reparto,
 } from "@/lib/pedido";
+import { NombrePedido } from "@/app/components/NombrePedido";
 import type { ItemPedido, OfertaPedido, PedidoBorrador, ResultadoStockEnVivo } from "@/types";
 
 const PROVEEDORES_EN_VIVO = ["Provefarma", "Gava"];
@@ -65,9 +66,9 @@ async function consultarProveedor(
   };
 }
 
-function exportable(reparto: Reparto, fecha: Date): PedidoExportable {
+function exportable(reparto: Reparto, fecha: Date, nombre: string | null): PedidoExportable {
   return {
-    titulo: "Pedido por proveedor",
+    titulo: nombre ?? "Pedido por proveedor",
     fecha,
     ahorro: reparto.ahorro,
     grupos: reparto.grupos.map(
@@ -428,6 +429,7 @@ interface Cerrado {
   fecha: Date;
   pedido: PedidoExportable;
   pendientes: number;
+  nombre: string | null;
 }
 
 export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
@@ -561,7 +563,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
     if (pedido.id === null) return;
     const id = pedido.id;
     const fecha = new Date();
-    const foto = exportable(reparto, fecha);
+    const foto = exportable(reparto, fecha, pedido.nombre);
     setError(null);
     startTransition(async () => {
       const res = await cerrarPedido(
@@ -586,7 +588,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
       if (!res?.success) {
         setError(res?.error ?? "No se pudo marcar como pedido. Intenta nuevamente.");
       } else {
-        setCerrado({ fecha, pedido: foto, pendientes: reparto.pendientes.length });
+        setCerrado({ fecha, pedido: foto, pendientes: reparto.pendientes.length, nombre: pedido.nombre });
       }
       await recargar();
     });
@@ -613,7 +615,9 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
       {cerrado && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <p>
-            <span className="font-semibold">Pedido guardado en el historial</span> ({formatFechaCompleta(cerrado.fecha.toISOString())}).
+            <span className="font-semibold">
+              {cerrado.nombre ? `«${cerrado.nombre}» guardado` : "Pedido guardado"} en el historial
+            </span> ({formatFechaCompleta(cerrado.fecha.toISOString())}).
             {cerrado.pendientes > 0 &&
               ` ${cerrado.pendientes} producto${cerrado.pendientes !== 1 ? "s" : ""} sin stock quedaron en el pedido nuevo.`}
           </p>
@@ -655,6 +659,14 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
         </div>
       ) : (
         <>
+          {pedido.id !== null && (
+            <NombrePedido
+              key={pedido.id}
+              pedidoId={pedido.id}
+              nombre={pedido.nombre}
+              onGuardado={(nombre) => setPedido((p) => ({ ...p, nombre }))}
+            />
+          )}
           <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
             <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
               <span className="text-2xl font-extrabold text-slate-900">{formatPrecio(reparto.total)}</span>
@@ -682,7 +694,7 @@ export function PedidoClient({ inicial }: { inicial: PedidoBorrador }) {
               </button>
               <button
                 type="button"
-                onClick={() => exportar(exportable(reparto, new Date()), new Date(), "_borrador")}
+                onClick={() => exportar(exportable(reparto, new Date(), pedido.nombre), new Date(), "_borrador")}
                 disabled={!hayLineas || exportando}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
               >

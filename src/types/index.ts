@@ -100,6 +100,7 @@ export interface ItemPedido {
 
 export interface PedidoBorrador {
   id: number | null;
+  nombre: string | null;
   items: ItemPedido[];
 }
 
@@ -148,6 +149,7 @@ export interface LineaPedidoCerrado {
 
 export interface PedidoCerrado {
   id: number;
+  nombre: string | null;
   estado: "pedido" | "anulado";
   cerrado_en: string;
   cerrado_por: string | null;

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { BotonCopiar } from "@/app/components/BotonCopiar";
+import { NombrePedido } from "@/app/components/NombrePedido";
 import { avisarCambioPedido } from "@/app/components/ContadorPedido";
 import { anularPedido, listarPedidos, repetirPedido, restaurarPedido } from "@/app/pedido-actions";
 import {
@@ -39,6 +40,7 @@ function total(grupo: GrupoExportable): number {
 
 function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: () => void }) {
   const [abierto, setAbierto] = useState(false);
+  const [editandoNombre, setEditandoNombre] = useState(false);
   const [confirmandoAnular, setConfirmandoAnular] = useState(false);
   const [errorEstado, setErrorEstado] = useState<string | null>(null);
   const [cambiando, startCambio] = useTransition();
@@ -64,7 +66,11 @@ function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: 
   async function exportar() {
     setExportando(true);
     setError(false);
-    const datos: PedidoExportable = { titulo: `Pedido N° ${pedido.id}`, fecha, grupos };
+    const datos: PedidoExportable = {
+      titulo: pedido.nombre ? `${pedido.nombre} (N° ${pedido.id})` : `Pedido N° ${pedido.id}`,
+      fecha,
+      grupos,
+    };
     try {
       await descargarPedidoExcel(datos, nombreArchivo(fecha, `_n${pedido.id}`));
     } catch (err) {
@@ -111,7 +117,7 @@ function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: 
           <span>
             <span className="block font-semibold text-slate-900">
               <span className={anulado ? "text-slate-500 line-through" : ""}>
-                Pedido N° {pedido.id} · {formatFechaCompleta(pedido.cerrado_en)}
+                {pedido.nombre ? `${pedido.nombre} · ` : ""}Pedido N° {pedido.id} · {formatFechaCompleta(pedido.cerrado_en)}
               </span>
               {anulado && (
                 <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
@@ -133,6 +139,14 @@ function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: 
           </span>
         </button>
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setEditandoNombre((e) => !e)}
+            title={pedido.nombre ? "Cambiar el nombre" : "Ponerle nombre"}
+            className="rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+          >
+            ✏️ {pedido.nombre ? "Nombre" : "Nombrar"}
+          </button>
           <span className={`text-lg font-extrabold ${anulado ? "text-slate-400 line-through" : "text-slate-900"}`}>
             {formatPrecio(totalPedido)}
           </span>
@@ -174,6 +188,16 @@ function TarjetaPedido({ pedido, onCambio }: { pedido: PedidoCerrado; onCambio: 
           </button>
         </div>
       </header>
+      {editandoNombre && (
+        <div className="border-t border-slate-100 px-4 py-2">
+          <NombrePedido
+            pedidoId={pedido.id}
+            nombre={pedido.nombre}
+            onGuardado={onCambio}
+            onCerrar={() => setEditandoNombre(false)}
+          />
+        </div>
+      )}
       {confirmandoAnular && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-red-100 bg-red-50 px-4 py-2 text-xs text-red-800">
           <span>

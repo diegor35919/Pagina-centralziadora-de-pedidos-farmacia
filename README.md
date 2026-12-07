@@ -88,6 +88,7 @@ Cada producto del cotizador tiene **+ Agregar** con su cantidad. En **/pedido** 
 - **Añadir al carrito:** en /pedido, Gava y Provefarma tienen **🛒 Añadir al carrito**: pone los productos de ese proveedor en el carrito de su portal con la cantidad exacta (si ya estaban, la actualiza) y **no compra nada**; luego se revisa y confirma en el portal (`src/app/carrito-actions.ts`). Mediven guarda el pedido en el navegador, así que tiene **Copiar para Mediven** (columnas `BARCODE`, `DESCRIPCION`, `CANTIDAD`) para pegar en su pantalla de Pedido. Global Pharma no se puede desde el servidor (Cloudflare): se usa **Copiar lista**.
 - **Una línea por producto y proveedor:** si el mismo producto se agrega eligiendo distintos proveedores, queda una línea en cada uno (y una más si se agrega en automático); agregarlo de nuevo con el mismo proveedor suma la cantidad (`sql/migrations/010_lineas_por_proveedor.sql`).
 - **Repetir pedido:** desde el historial agrega los mismos productos y cantidades al pedido actual, **con el mismo proveedor de cada línea** y los precios de hoy.
+- **Nombre del pedido (opcional):** se escribe arriba del pedido actual o con **✏️ Nombrar** en el historial; aparece en el título del Excel (`sql/migrations/011_nombre_pedidos.sql`).
 - **Historial:** muestra quién marcó cada pedido. Un pedido se puede **anular** (queda oculto, con quién y cuándo lo anuló) y **restaurar**.
 
 ### Aviso de precios desactualizados
@@ -173,13 +174,11 @@ Opciones de `main.py`: `--provider all|mediven|provefarma|global_pharma|gava|mid
 
 1. **Gitleaks**: secretos filtrados en el historial.
 2. **Python**: Ruff (lint + formato), Bandit (SAST), pip-audit (CVEs) y **pytest** (`etl/tests`).
-3. **Frontend**: ESLint y `npm audit --audit-level=high`.
+3. **Frontend**: `tsc --noEmit`, ESLint, `npm test` y `npm audit --audit-level=high`.
 4. **Approval Gate**: solo pasa si todo lo anterior pasó.
 
-Antes de abrir un PR:
-```bash
-.venv/bin/ruff check etl && .venv/bin/ruff format --check etl && .venv/bin/python -m pytest etl/tests -q
-npm run lint && npx tsc --noEmit && npm run build
-```
+`main` está protegida con un ruleset: no se puede hacer push directo, todo entra por PR y el merge exige que pasen los checks.
+
+Antes de abrir un PR: `/pre-pr` en Claude Code (`.claude/commands/pre-pr.md`) corre todas las verificaciones locales, incluido `npm run build`. Para integrar un proveedor nuevo está la skill `agregar-proveedor` (`.claude/skills/`).
 
 **Deploy:** Vercel publica automáticamente cada merge a `main` (`vercel.json`: un solo proyecto Next.js; `.vercelignore` excluye el ETL). Variables en Vercel: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` y, para el stock en vivo, `PROVEFARMA_USER`, `PROVEFARMA_PASSWORD`, `GAVA_USER` y `GAVA_PASSWORD` (después de agregarlas: Redeploy). **Nunca** la `service_role`.
