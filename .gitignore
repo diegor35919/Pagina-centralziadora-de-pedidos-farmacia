@@ -57,3 +57,4 @@ etl/debug/
 
 # tests
 /.test-out/
+.claude/launch.json

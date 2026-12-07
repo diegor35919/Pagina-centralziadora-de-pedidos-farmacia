@@ -67,8 +67,15 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
     if (!auth.ok) return { success: false, error: auth.error };
     const { supabase } = auth;
 
-    const id = await idBorrador(supabase);
-    if (id === null) return { success: true, data: { id: null, items: [] } };
+    const { data: borrador, error: errorBorrador } = await supabase
+      .from("pedidos")
+      .select("id, nombre")
+      .eq("estado", "borrador")
+      .maybeSingle();
+    if (errorBorrador) throw errorBorrador;
+    if (!borrador) return { success: true, data: { id: null, nombre: null, items: [] } };
+    const id: number = borrador.id;
+    const nombre: string | null = borrador.nombre ?? null;
 
     const { data: filas, error } = await supabase
       .from("pedido_items")
@@ -78,7 +85,7 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
       .order("id");
     if (error) throw error;
     const items = (filas ?? []) as unknown as FilaItem[];
-    if (items.length === 0) return { success: true, data: { id, items: [] } };
+    if (items.length === 0) return { success: true, data: { id, nombre, items: [] } };
 
     const { data: ofertas, error: errorOfertas } = await supabase
       .from("producto_proveedor")
@@ -113,7 +120,7 @@ export async function obtenerPedidoBorrador(): Promise<ActionResponse<PedidoBorr
       precio_al_agregar: i.precio_al_agregar === null ? null : Number(i.precio_al_agregar),
       ofertas: porBarcode.get(i.barcode) ?? [],
     }));
-    return { success: true, data: { id, items: data } };
+    return { success: true, data: { id, nombre, items: data } };
   } catch (err) {
     console.error("[Pedido] Error leyendo el borrador:", err);
     return { success: false, error: "No se pudo cargar el pedido." };
@@ -348,6 +355,7 @@ export async function cerrarPedido(
 
 interface FilaPedidoCerrado {
   id: number;
+  nombre?: string | null;
   estado: string;
   cerrado_en: string;
   cerrado_por: string | null;
@@ -414,6 +422,34 @@ export async function restaurarPedido(pedidoId: number): Promise<ActionResponse<
   return cambiarEstadoPedido(pedidoId, "anulado", "pedido");
 }
 
+const NOMBRE_MAXIMO = 80;
+
+export async function renombrarPedido(pedidoId: number, nombre: string): Promise<ActionResponse<string | null>> {
+  if (!Number.isInteger(pedidoId) || pedidoId <= 0 || typeof nombre !== "string") {
+    return { success: false, error: ERROR_GENERICO };
+  }
+  const limpio = nombre.replace(/\s+/g, " ").trim();
+  if (limpio.length > NOMBRE_MAXIMO) {
+    return { success: false, error: `El nombre puede tener hasta ${NOMBRE_MAXIMO} caracteres.` };
+  }
+  try {
+    const auth = await obtenerUsuarioAutorizado();
+    if (!auth.ok) return { success: false, error: auth.error };
+    const valor = limpio || null;
+    const { data, error } = await auth.supabase
+      .from("pedidos")
+      .update({ nombre: valor })
+      .eq("id", pedidoId)
+      .select("id");
+    if (error) throw error;
+    if (!data?.length) return { success: false, error: "Ese pedido ya no existe. Recarga la página." };
+    return { success: true, data: valor };
+  } catch (err) {
+    console.error("[Pedido] Error renombrando el pedido:", err);
+    return { success: false, error: ERROR_GENERICO };
+  }
+}
+
 export async function listarPedidos(): Promise<ActionResponse<PedidoCerrado[]>> {
   try {
     const auth = await obtenerUsuarioAutorizado();
@@ -431,6 +467,7 @@ export async function listarPedidos(): Promise<ActionResponse<PedidoCerrado[]>> 
       success: true,
       data: ((data ?? []) as unknown as FilaPedidoCerrado[]).map((p) => ({
         id: p.id,
+        nombre: p.nombre ?? null,
         estado: p.estado === "anulado" ? "anulado" : "pedido",
         cerrado_en: p.cerrado_en,
         cerrado_por: nombre(p.cerrado_por),
