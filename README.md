@@ -64,6 +64,8 @@ Migraciones en `sql/`: `schema.sql` (base) y `migrations/002…` a `010…` (eje
 
 Cada proveedor es una clase en `etl/providers/` que hereda de `core/base_scraper.py`. El ciclo es siempre: **extraer → normalizar → cargar → limpiar**. La limpieza borra los precios de productos que el proveedor dejó de vender, pero **no borra nada** si la descarga trajo menos del 80 % de los precios previos o si falló algún lote de la carga.
 
+**Historial de precios:** un trigger en `producto_proveedor` guarda en `precio_historial` cada vez que cambia el precio de un producto en un proveedor (no una fila por corrida). Parte con los precios del día en que se aplicó `sql/migrations/012_historial_precios.sql`; los precios en vivo no se registran.
+
 ### Stock en vivo
 Al mostrar resultados, la web consulta en paralelo, y por separado, los portales de **Provefarma** y **Gava** (`verificarStockEnVivo` en `src/app/actions.ts` → `src/lib/provefarma.ts` y `src/lib/gava.ts`). Reemplaza su stock y precio por los actuales, marcados como **● en vivo**, y cada fila se actualiza apenas responde su proveedor. Las ofertas sin stock van al final y no compiten por "Mejor precio".
 - Tope de tiempo: 4 s para Provefarma y 6 s para Gava, que consulta producto por producto (~0,5 s en una búsqueda normal, ~3 s con 60 productos). Si un proveedor falla, se demora o no tiene credenciales, se muestran los datos del ETL sin avisos al usuario. El motivo queda en Vercel → Logs (buscar `[Stock en vivo]`).
